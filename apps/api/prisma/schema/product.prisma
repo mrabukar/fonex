@@ -14,20 +14,45 @@ enum DeviceType {
   battery
 }
 
+enum ProductTier {
+  flagship
+  mid_range
+}
+
 model Product {
-  id          String              @id @default(cuid())
-  name        String
-  categoryId  String
-  category    Category            @relation(fields: [categoryId], references: [id])
-  status      ProductStatus       @default(in_stock)
-  type        DeviceType
-  description     String?
-  imageUrl        String?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-  enquiries       ContactSubmission[]
-  homepageSlides  HomepageSlide[]
+  id             String              @id @default(cuid())
+  name           String
+  categoryId     String
+  category       Category            @relation(fields: [categoryId], references: [id])
+  status         ProductStatus       @default(in_stock)
+  type           DeviceType
+  description    String?
+  imageUrl       String?
+  /// Empty only for products made before the new shop.
+  slug           String?             @unique
+  code           String?
+  brandId        String?
+  brand          Brand?              @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  summary        String?
+  /// List of { label, value }.
+  specs          Json                @default("[]")
+  warranty       String?
+  tier           ProductTier?
+  tag            String?
+  screenInches   Float?
+  batteryMah     Int?
+  priceOnRequest Boolean             @default(false)
+  preOrder       Boolean             @default(false)
+  visible        Boolean             @default(false)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  enquiries      ContactSubmission[]
+  homepageSlides HomepageSlide[]
+  colours        ProductColour[]
+  sizes          ProductSize[]
+  variants       ProductVariant[]
 
   @@index([categoryId])
+  @@index([brandId])
   @@map("product")
 }

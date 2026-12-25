@@ -1,0 +1,12 @@
+// Names are also unique ignoring case, through an index on lower(name) in the migration.
+model Brand {
+  id        String    @id @default(cuid())
+  name      String
+  slug      String    @unique
+  position  Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+
+  @@map("brand")
+}
