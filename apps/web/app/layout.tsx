@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Sora, Manrope, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import "./fonex.css";
 import { Toaster } from "@/components/ui/sonner";
 
 const sora = Sora({
@@ -26,8 +27,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default:
-      "Fonex Supply Limited — Authentic Mobile Technology in East Africa",
+    default: "Fonex Supply Limited — Authentic Mobile Technology in East Africa",
     template: "%s | Fonex Supply Limited",
   },
   description:
@@ -39,23 +39,15 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "Fonex Supply Limited",
-    description:
-      "Premier supplier of smartphones, mobile devices, and accessories in East Africa.",
+    description: "Premier supplier of smartphones, mobile devices, and accessories in East Africa.",
     locale: "en_US",
     type: "website",
   },
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="en"
-      className={`${sora.variable} ${manrope.variable} ${jetbrainsMono.variable}`}
-    >
+    <html lang="en" className={`${sora.variable} ${manrope.variable} ${jetbrainsMono.variable}`}>
       <body>
         {children}
         <Toaster position="top-right" richColors />

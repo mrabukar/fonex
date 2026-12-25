@@ -1,17 +1,15 @@
-import { Navbar } from "@/components/navbar";
-import { Footer } from "@/components/footer";
-import { SmoothScroll } from "@/components/smooth-scroll";
+import { SiteHeader } from "@/components/shop/site-header";
+import { SiteFooter } from "@/components/shop/site-footer";
 
-export default function SiteLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
-    <SmoothScroll>
-      <Navbar />
-      <main>{children}</main>
-      <Footer />
-    </SmoothScroll>
+    <div className="fx">
+      <a href="#content" className="skip">
+        Skip to the page
+      </a>
+      <SiteHeader />
+      <main id="content">{children}</main>
+      <SiteFooter />
+    </div>
   );
 }
