@@ -4,7 +4,7 @@ const phone = {
   name: 'KXD A5',
   categoryId: 'phones',
   visible: true,
-  colours: [{ name: 'Orange', swatch: '#F0681E' }],
+  colours: [{ name: 'Orange', swatch: '#F0681E', images: ['a.webp'] }],
   sizes: [{ label: '4+64GB', priceCents: 11900 }],
 };
 
@@ -20,6 +20,7 @@ describe('product input rules', () => {
 
   it.each([
     ['no colours', { colours: [] }],
+    ['no photo', { colours: [{ name: 'Orange', swatch: '#F0681E' }] }],
     ['no sizes', { sizes: [] }],
     ['a size without a price', { sizes: [{ label: '' }] }],
   ])('refuses to show a product with %s, but saves it hidden', (_, change) => {
@@ -53,7 +54,11 @@ describe('product input rules', () => {
   });
 
   it('refuses the same colour twice, ignoring case', () => {
-    const colours = ['Navy', 'navy'].map((name) => ({ name, swatch: '#008' }));
+    const colours = ['Navy', 'navy'].map((name) => ({
+      name,
+      swatch: '#008',
+      images: ['a.webp'],
+    }));
     expect(problems({ colours })).toEqual(['colours.1.name']);
   });
 
@@ -64,13 +69,33 @@ describe('product input rules', () => {
 
   it('accepts two-tone swatches but nothing that loads a file', () => {
     const colours = (swatch: string) => ({
-      colours: [{ name: 'Two-tone', swatch }],
+      colours: [{ name: 'Two-tone', swatch, images: ['a.webp'] }],
     });
     expect(
       problems(colours('linear-gradient(135deg, #000 50%, #fff 50%)')),
     ).toEqual([]);
     expect(problems(colours('url(https://example.com/x.png)'))).toEqual([
       'colours.0.swatch',
+    ]);
+  });
+
+  it('needs one photo in all, not one for every colour', () => {
+    const colours = [
+      { name: 'Orange', swatch: '#F0681E' },
+      { name: 'Navy', swatch: '#262A5C', images: ['a.webp'] },
+    ];
+    expect(problems({ colours })).toEqual([]);
+  });
+
+  it('takes up to 8 different photos for a colour', () => {
+    const colours = (images: string[]) => ({
+      colours: [{ name: 'Orange', swatch: '#F0681E', images }],
+    });
+    const nine = Array.from({ length: 9 }, (_, i) => `${i}.webp`);
+    expect(problems(colours(nine.slice(1)))).toEqual([]);
+    expect(problems(colours(nine))).toEqual(['colours.0.images']);
+    expect(problems(colours(['a.webp', 'a.webp']))).toEqual([
+      'colours.0.images',
     ]);
   });
 

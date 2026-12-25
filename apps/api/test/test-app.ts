@@ -7,6 +7,10 @@ import { AppModule } from '../src/app.module';
 import { auth } from '../src/auth/auth';
 import { PrismaService } from '../src/prisma/prisma.service';
 
+/** An address as if the photo had been uploaded. Tests never reach the real storage. */
+export const photo = (name: string, folder = 'products') =>
+  `${process.env.R2_PUBLIC_URL}/${folder}/${name}.webp`;
+
 export type TestApp = Awaited<ReturnType<typeof startTestApp>>;
 
 /** The real API on the temporary database, with an admin and an ordinary user signed in. */

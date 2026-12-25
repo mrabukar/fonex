@@ -6,6 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import type { ShopListItem } from '@fonex/shared';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PhotosService } from './photos.service';
 import { pickSlug } from './pick-slug';
 
 export type ShopList = 'category' | 'brand';
@@ -22,7 +23,10 @@ const SAVE_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
 /** Categories and brands work the same way. Every change returns the whole list. */
 @Injectable()
 export class ShopListsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly photos: PhotosService,
+  ) {}
 
   findAll(list: ShopList) {
     return this.read(this.prisma, list);
@@ -69,9 +73,22 @@ export class ShopListsService {
     });
   }
 
-  remove(list: ShopList, id: string) {
-    return this.change(list, async (table, items) => {
+  async setCategoryPhoto(id: string, imageUrl: string) {
+    this.photos.assertUploaded('categories', [imageUrl]);
+    let old: string | null | undefined;
+    const lists = await this.change('category', async (_, items, tx) => {
+      old = this.find('category', items, id).imageUrl;
+      await tx.category.update({ where: { id }, data: { imageUrl } });
+    });
+    await this.photos.discard(old ? [old] : []);
+    return lists;
+  }
+
+  async remove(list: ShopList, id: string) {
+    let old: string | null | undefined;
+    const lists = await this.change(list, async (table, items) => {
       const item = this.find(list, items, id);
+      old = item.imageUrl;
       const count = item._count.products;
       if (count > 0)
         throw new ConflictException(
@@ -81,17 +98,19 @@ export class ShopListsService {
         );
       await table.delete({ where: { id } });
     });
+    await this.photos.discard(old ? [old] : []);
+    return lists;
   }
 
   private async change(
     list: ShopList,
-    work: (table: Prisma.BrandDelegate, items: Row[]) => Promise<void>,
+    work: (table: Prisma.BrandDelegate, items: Row[], tx: Tx) => Promise<void>,
   ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
         // Changes to one list take turns, so names and positions can't clash.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`shop-list:${list}`}))`;
-        await work(this.table(tx, list), await this.rows(tx, list));
+        await work(this.table(tx, list), await this.rows(tx, list), tx);
         return this.read(tx, list);
       }, SAVE_OPTIONS);
     } catch (error) {

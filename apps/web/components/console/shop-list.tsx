@@ -8,8 +8,11 @@ import { Overlay } from "@/components/fx/overlay";
 import { Pic } from "@/components/fx/pic";
 import { apiClient } from "@/lib/api-client";
 import { plural } from "@/lib/format";
+import { uploadPhoto } from "@/lib/upload-photo";
 import { MoreNav } from "./console-nav";
+import { FileButton } from "./file-button";
 import { messageOf } from "./message-of";
+import { PhotoStudio } from "./photo-studio";
 
 /** The Categories and Brands pages: a list that can be added to, renamed, reordered and trimmed. */
 export function ShopList({
@@ -19,6 +22,7 @@ export function ShopList({
   one,
   many,
   icon,
+  photos = false,
 }: {
   path: string;
   title: string;
@@ -26,6 +30,7 @@ export function ShopList({
   one: string;
   many: string;
   icon: IconName;
+  photos?: boolean;
 }) {
   const [items, setItems] = useState<ShopListItem[] | null>(null);
   const [failed, setFailed] = useState("");
@@ -35,6 +40,8 @@ export function ShopList({
   const [name, setName] = useState("");
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState("");
+  const [preparing, setPreparing] = useState<{ item: ShopListItem; file: File } | null>(null);
   // Changes are sent one after another, so quick clicks on the arrows save in the right order.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const waiting = useRef(0);
@@ -120,6 +127,19 @@ export function ShopList({
     }
   }
 
+  async function changePhoto(item: ShopListItem, photo: Blob) {
+    setUploading(item.id);
+    try {
+      const imageUrl = await uploadPhoto(photo, "categories");
+      await save(() => apiClient.patch(`${path}/${item.id}/photo`, { imageUrl }));
+      toast.success(`${item.name} has a new photo`);
+    } catch (err) {
+      toast.error(messageOf(err, `The photo of ${item.name} wasn’t changed. Try again.`));
+    } finally {
+      setUploading("");
+    }
+  }
+
   async function remove() {
     if (!deleting || busy) return;
     setBusy(true);
@@ -134,6 +154,9 @@ export function ShopList({
       setDeleting(null);
     }
   }
+
+  const picture = (item: ShopListItem) =>
+    item.imageUrl ? <Pic src={item.imageUrl} /> : <Icon name={icon} size={22} />;
 
   return (
     <>
@@ -173,9 +196,25 @@ export function ShopList({
               className={renaming === item.id ? "ar list-row editing" : "ar list-row"}
               key={item.id}
             >
-              <span className="t" style={{ background: item.tile ?? "#F4F6FB" }}>
-                {item.imageUrl ? <Pic src={item.imageUrl} /> : <Icon name={icon} size={22} />}
-              </span>
+              {photos ? (
+                <FileButton
+                  className="t change"
+                  style={{ background: item.tile ?? "#F4F6FB" }}
+                  aria-label={`Change the photo of ${item.name}`}
+                  aria-busy={uploading === item.id}
+                  disabled={!!uploading}
+                  onFiles={([file]) => setPreparing({ item, file })}
+                >
+                  {picture(item)}
+                  <span className="badge">
+                    <Icon name="image" size={12} />
+                  </span>
+                </FileButton>
+              ) : (
+                <span className="t" style={{ background: item.tile ?? "#F4F6FB" }}>
+                  {picture(item)}
+                </span>
+              )}
               {renaming === item.id ? (
                 <form
                   className="row wr"
@@ -286,6 +325,14 @@ export function ShopList({
         </div>
       )}
 
+      {preparing && (
+        <PhotoStudio
+          photos={[preparing.file]}
+          tile={preparing.item.tile ?? null}
+          onUse={(photo) => void changePhoto(preparing.item, photo)}
+          onClose={() => setPreparing(null)}
+        />
+      )}
       {deleting && (
         <Overlay label={`Delete ${one}`} className="dlg" onClose={() => setDeleting(null)}>
           {deleting.productCount ? (
@@ -293,7 +340,8 @@ export function ShopList({
               <h2 className="h2">{deleting.name} is in use</h2>
               <p className="mut" style={{ margin: "12px 0 22px" }}>
                 It has {plural(deleting.productCount, "product")}. Move{" "}
-                {deleting.productCount === 1 ? "it" : "them"} to another {one} first, then delete it.
+                {deleting.productCount === 1 ? "it" : "them"} to another {one} first, then delete
+                it.
               </p>
               <button type="button" className="btn sec2" onClick={() => setDeleting(null)}>
                 OK

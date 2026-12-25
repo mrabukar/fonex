@@ -20,6 +20,7 @@ import {
   toShopProduct,
   toShopProductDetails,
 } from './catalogue.mapper';
+import { PhotosService } from './photos.service';
 import { pickSlug } from './pick-slug';
 
 type Tx = Prisma.TransactionClient;
@@ -30,7 +31,10 @@ const SLUG_ATTEMPTS = 3;
 
 @Injectable()
 export class CatalogueService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly photos: PhotosService,
+  ) {}
 
   async findVisible() {
     const rows = await this.prisma.product.findMany({
@@ -101,7 +105,8 @@ export class CatalogueService {
   }
 
   async update(id: string, input: CatalogueProductInput) {
-    return this.save(async (tx) => {
+    let removed: string[] = [];
+    const product = await this.save(async (tx) => {
       // Updating first locks the product, so two people saving at once take turns.
       const { slug } = await tx.product.update({
         where: { id },
@@ -114,9 +119,11 @@ export class CatalogueService {
           where: { id },
           data: { slug: await this.freeSlug(tx, input.name) },
         });
-      await this.saveOptions(tx, id, input);
+      removed = await this.saveOptions(tx, id, input);
       return id;
     });
+    await this.photos.discard(removed);
+    return product;
   }
 
   async setVisibility(id: string, visible: boolean) {
@@ -181,7 +188,7 @@ export class CatalogueService {
         (priceCents === null || priceCents >= size.oldPriceCents)
       )
         throw new BadRequestException(
-          'This product has an old price that must stay higher. Open it to change both.',
+          'This product is on offer. Open it to change its prices.',
         );
       if (row.visible && !row.priceOnRequest && priceCents === null)
         throw new BadRequestException(
@@ -197,11 +204,15 @@ export class CatalogueService {
 
   /** Products with orders will be hidden here instead, once orders exist. */
   async remove(id: string) {
+    const { colours } = await this.load(this.prisma, id);
     try {
       await this.prisma.product.delete({ where: { id } });
     } catch (error) {
       throw this.toHttpError(error);
     }
+    await this.photos.discard(
+      colours.flatMap((c) => c.images.map((image) => image.url)),
+    );
     return { deleted: true };
   }
 
@@ -225,12 +236,14 @@ export class CatalogueService {
     };
   }
 
+  /** Returns the photos that are no longer on the product. */
   private async saveOptions(
     tx: Tx,
     productId: string,
     input: CatalogueProductInput,
   ) {
-    const [colours, sizes, variants] = [
+    const [images, colours, sizes, variants] = [
+      await tx.productImage.findMany({ where: { colour: { productId } } }),
       await tx.productColour.findMany({ where: { productId } }),
       await tx.productSize.findMany({ where: { productId } }),
       await tx.productVariant.findMany({ where: { productId } }),
@@ -239,6 +252,12 @@ export class CatalogueService {
     const sizeIds = input.sizes.flatMap((s) => s.id ?? []);
     this.assertKnown(colourIds, colours);
     this.assertKnown(sizeIds, sizes);
+    const before = images.map((image) => image.url);
+    const after = input.colours.flatMap((c) => c.images);
+    this.photos.assertUploaded(
+      'products',
+      after.filter((url) => !before.includes(url)),
+    );
 
     await tx.productColour.deleteMany({
       where: { productId, id: { notIn: colourIds } },
@@ -262,17 +281,25 @@ export class CatalogueService {
         });
 
     const savedColours: { id: string; name: string }[] = [];
-    for (const [position, { id, ...data }] of input.colours.entries())
+    for (const [position, colour] of input.colours.entries()) {
+      const { id, name, swatch, tile } = colour;
+      const data = { name, swatch, tile, position };
       savedColours.push(
         id
-          ? await tx.productColour.update({
-              where: { id },
-              data: { ...data, position },
-            })
-          : await tx.productColour.create({
-              data: { ...data, productId, position },
-            }),
+          ? await tx.productColour.update({ where: { id }, data })
+          : await tx.productColour.create({ data: { ...data, productId } }),
       );
+    }
+    await tx.productImage.deleteMany({ where: { colour: { productId } } });
+    await tx.productImage.createMany({
+      data: input.colours.flatMap((colour, i) =>
+        colour.images.map((url, position) => ({
+          url,
+          position,
+          colourId: savedColours[i].id,
+        })),
+      ),
+    });
     const savedSizes: { id: string; label: string }[] = [];
     for (const [position, { id, ...data }] of input.sizes.entries())
       savedSizes.push(
@@ -315,6 +342,7 @@ export class CatalogueService {
           },
           data: { available },
         });
+    return before.filter((url) => !after.includes(url));
   }
 
   private assertKnown(ids: string[], rows: { id: string }[]) {

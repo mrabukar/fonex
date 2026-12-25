@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { whyNotShowable, type AdminProduct, type ShopListItem } from "@fonex/shared";
+import { MAX_PHOTOS, whyNotShowable, type AdminProduct, type ShopListItem } from "@fonex/shared";
 import { toast } from "sonner";
 import { Icon } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
@@ -11,16 +11,26 @@ import { Pic } from "@/components/fx/pic";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { centsText, cheapest, cleanPrice, priceText, toCents } from "@/lib/catalogue";
 import { colourName } from "@/lib/colour-name";
+import { uploadPhoto } from "@/lib/upload-photo";
 import { LeaveGuard } from "./leave-guard";
 import { messageOf } from "./message-of";
+import { PhotoGrid } from "./photo-grid";
+import { PhotoStudio } from "./photo-studio";
 import {
   blankPhoneSpecs,
   check,
   emptyDraft,
+  isPhoneSlug,
   newKey,
   newSize,
+  photoSrc,
+  pricesOf,
+  sizeLabel,
+  splitLabel,
+  tidyMemory,
   toDraft,
   type ColourDraft,
+  type PhotoDraft,
   type ProductDraft,
   type SizeDraft,
   type SpecDraft,
@@ -30,9 +40,11 @@ const PATH = "/api/admin/products";
 const SUMMARY_LIMIT = 120;
 const examples: Record<string, string> = { Screen: "6.88-inch HD", Battery: "5000mAh" };
 
-/** Matches "phones" and "keypad-phones", but not "headphones". */
 const isPhone = (categories: ShopListItem[], id: string) =>
-  /(^|-)phones?$/.test(categories.find((c) => c.id === id)?.slug ?? "");
+  isPhoneSlug(categories.find((c) => c.id === id)?.slug);
+
+/** The photos being prepared, and the colour they are for. */
+type Studio = { colour: string; files: Blob[]; replaces?: string };
 
 type Loaded = {
   product: AdminProduct | null;
@@ -118,7 +130,9 @@ function Editor({ product, categories, brands }: Loaded) {
   const [picked, setPicked] = useState(draft.colours[0]?.key ?? "");
   const [status, setStatus] = useState<"" | "edited" | "saving" | "saved">("");
   const [problems, setProblems] = useState<Record<string, string>>({});
+  const [studio, setStudio] = useState<Studio | null>(null);
   const [colourForm, setColourForm] = useState<"" | "add" | "edit">("");
+  const [removingColour, setRemovingColour] = useState(false);
   const page = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -126,35 +140,89 @@ function Editor({ product, categories, brands }: Loaded) {
       page.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
   }, [problems]);
 
-  function edit(change: Partial<ProductDraft>) {
-    setDraft((d) => ({ ...d, ...change }));
+  function edit(change: Partial<ProductDraft> | ((d: ProductDraft) => Partial<ProductDraft>)) {
+    setDraft((d) => ({ ...d, ...(typeof change === "function" ? change(d) : change) }));
     setStatus("edited");
     setProblems({});
   }
   const editSize = (key: string, change: Partial<SizeDraft>) =>
     edit({ sizes: draft.sizes.map((s) => (s.key === key ? { ...s, ...change } : s)) });
   const editColour = (key: string, change: Partial<ColourDraft>) =>
-    edit({ colours: draft.colours.map((c) => (c.key === key ? { ...c, ...change } : c)) });
+    edit((d) => ({ colours: d.colours.map((c) => (c.key === key ? { ...c, ...change } : c)) }));
+
   const editSpec = (key: string, change: Partial<SpecDraft>) =>
     edit({ specs: draft.specs.map((s) => (s.key === key ? { ...s, ...change } : s)) });
+
+  /** Uploads run while other things are being edited, so this only touches that one photo. */
+  function updatePhoto({ key, file }: PhotoDraft, change: Partial<PhotoDraft>) {
+    setDraft((d) => ({
+      ...d,
+      colours: d.colours.map((c) => ({
+        ...c,
+        images: c.images.map((p) => (p.key === key && p.file === file ? { ...p, ...change } : p)),
+      })),
+    }));
+  }
+  async function upload(photo: PhotoDraft) {
+    if (!photo.file) return;
+    updatePhoto(photo, { failed: false });
+    try {
+      updatePhoto(photo, { url: await uploadPhoto(photo.file, "products") });
+    } catch {
+      updatePhoto(photo, { failed: true });
+    }
+  }
+  function addPhotos(to: ColourDraft, files: File[]) {
+    const room = MAX_PHOTOS - to.images.length;
+    if (files.length > room)
+      toast(`Only ${room} can be added. A colour can have ${MAX_PHOTOS} photos.`);
+    setStudio({ colour: to.key, files: files.slice(0, room) });
+  }
+  async function reopenPhoto(to: ColourDraft, photo: PhotoDraft) {
+    try {
+      let file = photo.file;
+      if (!file) {
+        // The copy on the page was loaded without permission to edit it, so skip the browser's cache.
+        const res = await fetch(photo.url, { cache: "no-store" });
+        if (!res.ok) throw new Error("Not found");
+        file = await res.blob();
+      }
+      setStudio({ colour: to.key, files: [file], replaces: photo.key });
+    } catch {
+      toast.error("The photo didn’t open. Check your connection and try again.");
+    }
+  }
+  function addPrepared({ colour: to, replaces }: Studio, file: Blob) {
+    const photo: PhotoDraft = {
+      key: newKey(),
+      url: "",
+      preview: URL.createObjectURL(file),
+      file,
+    };
+    const place = (images: PhotoDraft[]) =>
+      replaces ? images.map((p) => (p.key === replaces ? photo : p)) : [...images, photo];
+    edit((d) => ({
+      colours: d.colours.map((c) => (c.key === to ? { ...c, images: place(c.images) } : c)),
+    }));
+    void upload(photo);
+  }
 
   const colour = draft.colours.find((c) => c.key === picked) ?? draft.colours[0];
   const priced = {
     priceOnRequest: draft.priceOnRequest,
     colours: draft.colours,
-    sizes: draft.sizes.map((s) => ({
-      priceCents: toCents(s.price),
-      oldPriceCents: toCents(s.oldPrice),
-    })),
+    sizes: draft.sizes.map((s) => pricesOf(s, draft.onOffer)),
   };
   const lowest = draft.priceOnRequest ? null : cheapest(priced);
   const someOn = draft.colours.some((c) => draft.sizes.some((s) => !c.off.includes(s.key)));
+  const noPhotos = draft.colours.filter((c) => !c.images.length);
   const checklist = [
     {
       label: "Name and short description",
       done: Boolean(draft.name.trim() && draft.summary.trim()),
     },
     { label: "At least one colour", done: draft.colours.length > 0 },
+    { label: "At least one photo", done: draft.colours.some((c) => c.images.length > 0) },
     {
       label: "A price for each version",
       done: draft.priceOnRequest || priced.sizes.every((s) => s.priceCents !== null),
@@ -163,19 +231,35 @@ function Editor({ product, categories, brands }: Loaded) {
   ];
 
   const phone = isPhone(categories, draft.categoryId);
-  const versionName = phone ? "Memory and storage" : "Version";
+  const labelOf = (s: SizeDraft) => sizeLabel(s, phone);
 
   /** A new product starts with the phone list, which only makes sense for phones. */
   function changeCategory(categoryId: string) {
     const untouched = !saved && draft.specs.every((s) => !s.value.trim() && !s.custom);
+    const nextIsPhone = isPhone(categories, categoryId);
     edit({
       categoryId,
-      ...(untouched ? { specs: isPhone(categories, categoryId) ? blankPhoneSpecs() : [] } : {}),
+      ...(nextIsPhone === phone
+        ? {}
+        : {
+            sizes: draft.sizes.map((s) => ({ ...s, ...splitLabel(labelOf(s), nextIsPhone) })),
+          }),
+      ...(untouched ? { specs: nextIsPhone ? blankPhoneSpecs() : [] } : {}),
     });
   }
 
   async function save() {
     if (status === "saving") return;
+    const waiting = draft.colours.find((c) => c.images.some((p) => !p.url));
+    if (waiting) {
+      setPicked(waiting.key);
+      toast.error(
+        waiting.images.some((p) => p.failed)
+          ? `A photo of ${waiting.name} didn’t upload. Try it again or remove it, then save.`
+          : "Photos are still uploading. Save when they’re done.",
+      );
+      return;
+    }
     // An unfinished product is still saved, but stays out of the shop.
     const notReady = draft.visible ? whyNotShowable(priced) : null;
     const result = check(notReady ? { ...draft, visible: false } : draft, phone);
@@ -274,7 +358,7 @@ function Editor({ product, categories, brands }: Loaded) {
         </p>
       )}
 
-      <div className="acol">
+      <div className="editor">
         <div>
           <section className="sec-a">
             <div>
@@ -392,7 +476,7 @@ function Editor({ product, categories, brands }: Loaded) {
 
           <section className="sec-a">
             <div>
-              <h2 className="h3">Colours</h2>
+              <h2 className="h3">Colours and photos</h2>
               <p className="sm mut" style={{ marginTop: 6 }}>
                 Shoppers see them in this order.
               </p>
@@ -422,6 +506,21 @@ function Editor({ product, categories, brands }: Loaded) {
                   Colour
                 </button>
               </div>
+              {colour && (
+                <PhotoGrid
+                  key={colour.key}
+                  colour={colour}
+                  onAdd={(files) => addPhotos(colour, files)}
+                  onEdit={(photo) => void reopenPhoto(colour, photo)}
+                  onChange={(images) => editColour(colour.key, { images })}
+                  onRetry={(photo) => void upload(photo)}
+                />
+              )}
+              {noPhotos.length > 0 && noPhotos.length < draft.colours.length && (
+                <p className="hint" style={{ marginTop: 6 }}>
+                  No photo yet: {noPhotos.map((c) => c.name).join(", ")}.
+                </p>
+              )}
               {colour ? (
                 <div className="row wr" style={{ marginTop: 10, gap: 20 }}>
                   <button
@@ -436,7 +535,7 @@ function Editor({ product, categories, brands }: Loaded) {
                     type="button"
                     className="link sm"
                     style={{ minHeight: 32 }}
-                    onClick={() => edit({ colours: draft.colours.filter((c) => c !== colour) })}
+                    onClick={() => setRemovingColour(true)}
                   >
                     Remove {colour.name}
                   </button>
@@ -454,56 +553,61 @@ function Editor({ product, categories, brands }: Loaded) {
               <h2 className="h3">Price and availability</h2>
               <p className="sm mut" style={{ marginTop: 6 }}>
                 {phone
-                  ? "One row for each memory and storage version."
+                  ? "One row for each version you sell, such as 4GB with 64GB."
                   : "One row for each version, such as 20W and 33W."}
               </p>
             </div>
             <div>
-              <div className="ar size-row hdr">
-                <span>{versionName}</span>
+              <div className={phone ? "ar size-row phone hdr" : "ar size-row hdr"}>
+                {phone && <span>RAM</span>}
+                <span>{phone ? "Storage" : "Version"}</span>
                 <span>Price</span>
-                <span>Old price</span>
                 <span />
               </div>
               {draft.sizes.map((s, i) => {
-                const wrong = ["label", "priceCents", "oldPriceCents"]
-                  .map((part) => problem(`sizes.${i}.${part}`))
-                  .filter(Boolean);
-                const money = (key: "price" | "oldPrice", path: string, label: string) => (
+                const text = (key: "ram" | "storage", label: string, example: string) => (
                   <input
-                    {...field(
-                      `sizes.${i}.${path}`,
-                      key === "price" && !s.price && !draft.priceOnRequest ? "in pin none" : "in",
-                    )}
+                    {...(key === "storage" ? field(`sizes.${i}.label`) : { className: "in" })}
                     aria-label={label}
-                    placeholder={draft.priceOnRequest ? "On request" : "$"}
-                    disabled={draft.priceOnRequest}
-                    value={draft.priceOnRequest ? "" : s[key]}
-                    onChange={(e) => editSize(s.key, { [key]: cleanPrice(e.target.value) })}
-                    inputMode="decimal"
+                    placeholder={example}
+                    maxLength={30}
+                    value={s[key]}
+                    onChange={(e) => editSize(s.key, { [key]: e.target.value })}
+                    onBlur={() => {
+                      const tidy = tidyMemory(s[key]);
+                      if (phone && tidy !== s[key]) editSize(s.key, { [key]: tidy });
+                    }}
                   />
                 );
                 return (
                   <div key={s.key}>
-                    <div className="ar size-row">
+                    <div className={phone ? "ar size-row phone" : "ar size-row"}>
+                      {phone && text("ram", "RAM", "4GB")}
+                      {phone
+                        ? text("storage", "Storage", "64GB")
+                        : text(
+                            "storage",
+                            "Version",
+                            draft.sizes.length === 1 ? "Only one version" : "20W",
+                          )}
                       <input
-                        {...field(`sizes.${i}.label`)}
-                        aria-label={versionName}
-                        placeholder={
-                          draft.sizes.length === 1 ? "Only one version" : phone ? "4+64GB" : "20W"
-                        }
-                        maxLength={60}
-                        value={s.label}
-                        onChange={(e) => editSize(s.key, { label: e.target.value })}
+                        {...field(
+                          `sizes.${i}.priceCents`,
+                          !s.price && !draft.priceOnRequest ? "in pin none" : "in",
+                        )}
+                        aria-label="Price in dollars"
+                        placeholder={draft.priceOnRequest ? "On request" : "$"}
+                        disabled={draft.priceOnRequest}
+                        value={draft.priceOnRequest ? "" : s.price}
+                        onChange={(e) => editSize(s.key, { price: cleanPrice(e.target.value) })}
+                        inputMode="decimal"
                       />
-                      {money("price", "priceCents", "Price in dollars")}
-                      {money("oldPrice", "oldPriceCents", "Old price in dollars")}
                       {draft.sizes.length > 1 ? (
                         <button
                           type="button"
                           className="ib"
                           style={{ width: 40 }}
-                          aria-label={`Remove ${s.label || "this version"}`}
+                          aria-label={`Remove ${labelOf(s) || "this version"}`}
                           onClick={() => edit({ sizes: draft.sizes.filter((x) => x !== s) })}
                         >
                           <Icon name="x" size={18} />
@@ -512,7 +616,8 @@ function Editor({ product, categories, brands }: Loaded) {
                         <span />
                       )}
                     </div>
-                    {wrong}
+                    {problem(`sizes.${i}.label`)}
+                    {problem(`sizes.${i}.priceCents`)}
                   </div>
                 );
               })}
@@ -525,9 +630,6 @@ function Editor({ product, categories, brands }: Loaded) {
                 <Icon name="plus" size={16} />
                 Add a version
               </button>
-              <p className="hint" style={{ marginTop: 12 }}>
-                Fill in the old price only for an offer. Shoppers see it crossed out.
-              </p>
               <div style={{ marginTop: 14 }}>
                 {tick("priceOnRequest", "No public price, shoppers ask")}
                 {tick("preOrder", "Pre-order: shoppers order before it arrives")}
@@ -566,8 +668,7 @@ function Editor({ product, categories, brands }: Loaded) {
                   <div className="switches">
                     {draft.sizes.map((s) => {
                       const on = !c.off.includes(s.key);
-                      const size =
-                        s.label.trim() || (draft.sizes.length > 1 ? "Unnamed version" : "");
+                      const size = labelOf(s) || (draft.sizes.length > 1 ? "Unnamed version" : "");
                       return (
                         <label key={s.key} className="row sm" style={{ gap: 10 }}>
                           <button
@@ -591,6 +692,74 @@ function Editor({ product, categories, brands }: Loaded) {
               ))}
             </div>
           </section>
+
+          {!draft.priceOnRequest && (
+            <section className="sec-a">
+              <div>
+                <h2 className="h3">Offer</h2>
+                <p className="sm mut" style={{ marginTop: 6 }}>
+                  A lower price until you turn it off.
+                </p>
+              </div>
+              <div>
+                <div className="row between">
+                  <span>
+                    <b>Put this product on offer</b>
+                    <br />
+                    <span className="sm mut">Shoppers see the normal price crossed out.</span>
+                  </span>
+                  <button
+                    type="button"
+                    className={draft.onOffer ? "tgl on" : "tgl"}
+                    role="switch"
+                    aria-checked={draft.onOffer}
+                    aria-label="Put this product on offer"
+                    onClick={() => edit({ onOffer: !draft.onOffer })}
+                  />
+                </div>
+                {draft.onOffer && (
+                  <div style={{ marginTop: 14 }}>
+                    <div className="ar offer-row hdr">
+                      <span>Version</span>
+                      <span>Normal price</span>
+                      <span>Offer price</span>
+                    </div>
+                    {draft.sizes.map((s, i) => {
+                      const name =
+                        labelOf(s) || (draft.sizes.length > 1 ? "Unnamed version" : "Only one");
+                      const normal = toCents(s.price);
+                      return (
+                        <div key={s.key}>
+                          <div className="ar offer-row">
+                            <b className="sm">{name}</b>
+                            <span className={normal ? undefined : "mut"}>
+                              {normal ? centsText(normal) : "Not set"}
+                            </span>
+                            <input
+                              {...field(`sizes.${i}.offer`)}
+                              aria-label={`Offer price of ${name} in dollars`}
+                              placeholder="$"
+                              inputMode="decimal"
+                              value={s.offer}
+                              onChange={(e) =>
+                                editSize(s.key, { offer: cleanPrice(e.target.value) })
+                              }
+                            />
+                          </div>
+                          {problem(`sizes.${i}.offer`)}
+                        </div>
+                      );
+                    })}
+                    {draft.sizes.length > 1 && (
+                      <p className="hint" style={{ marginTop: 12 }}>
+                        Leave one empty to keep its normal price.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
 
           <section className="sec-a">
             <div>
@@ -653,12 +822,10 @@ function Editor({ product, categories, brands }: Loaded) {
           </section>
         </div>
 
-        <aside style={{ alignSelf: "stretch" }}>
-          <div style={{ position: "sticky", top: 90 }}>
-            <h2 className="h3" style={{ marginBottom: 14 }}>
-              How shoppers see it
-            </h2>
-            <div style={{ maxWidth: 280 }}>
+        <aside>
+          <div className="side">
+            <h2 className="h3">How shoppers see it</h2>
+            <div>
               <div
                 style={{
                   background: colour?.tile ?? "#F4F6FB",
@@ -672,7 +839,10 @@ function Editor({ product, categories, brands }: Loaded) {
                 }}
               >
                 {colour?.images[0] ? (
-                  <Pic src={colour.images[0]} style={{ height: "100%", objectFit: "contain" }} />
+                  <Pic
+                    src={photoSrc(colour.images[0])}
+                    style={{ height: "100%", objectFit: "contain" }}
+                  />
                 ) : (
                   <span className="mut">No photo yet</span>
                 )}
@@ -689,7 +859,7 @@ function Editor({ product, categories, brands }: Loaded) {
                 )}
               </p>
             </div>
-            <div className="abox" style={{ marginTop: 26 }}>
+            <div className="abox">
               <h2 className="h3" style={{ marginBottom: 8 }}>
                 Before shoppers can buy
               </h2>
@@ -709,6 +879,40 @@ function Editor({ product, categories, brands }: Loaded) {
         </aside>
       </div>
 
+      {studio && (
+        <PhotoStudio
+          photos={studio.files}
+          tile={draft.colours.find((c) => c.key === studio.colour)?.tile ?? null}
+          onUse={(photo) => addPrepared(studio, photo)}
+          onClose={() => setStudio(null)}
+        />
+      )}
+      {removingColour && colour && (
+        <Overlay label="Remove colour" className="dlg" onClose={() => setRemovingColour(false)}>
+          <h2 className="h2">Remove {colour.name}?</h2>
+          <p className="mut" style={{ margin: "12px 0 22px" }}>
+            {colour.images.length === 0
+              ? "It’s deleted for good when you save the product."
+              : `${colour.name} and its ${colour.images.length === 1 ? "photo" : `${colour.images.length} photos`} are deleted for good when you save the product.`}
+          </p>
+          <div className="row wr">
+            <button
+              type="button"
+              className="btn sec2"
+              style={{ color: "#B3261E" }}
+              onClick={() => {
+                edit((d) => ({ colours: d.colours.filter((c) => c.key !== colour.key) }));
+                setRemovingColour(false);
+              }}
+            >
+              Remove colour
+            </button>
+            <button type="button" className="btn" onClick={() => setRemovingColour(false)}>
+              Keep it
+            </button>
+          </div>
+        </Overlay>
+      )}
       {colourForm && (
         <ColourForm
           initial={colourForm === "edit" ? colour : undefined}

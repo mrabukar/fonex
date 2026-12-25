@@ -13,6 +13,8 @@ const optionalText = (max: number) =>
     .nullish()
     .transform((value) => value || null);
 
+export const MAX_PHOTOS = 8;
+
 /** Hex colours and CSS gradients. No ":" or "/", so nothing can load from another site. */
 const background = z
   .string()
@@ -22,11 +24,17 @@ const background = z
   .regex(/^[\w\s#(),.%-]+$/, "Use a hex colour or a CSS gradient");
 
 export const catalogueColourSchema = z.object({
-  /** Set for a colour that is already saved, so its photos and switches are kept. */
+  /** Set for a colour that is already saved, so its switches are kept. */
   id: z.string().min(1).optional(),
   name: z.string().trim().min(1, "Colour name is required").max(60),
   swatch: background,
   tile: background.nullish().transform((value) => value ?? null),
+  /** Addresses of uploaded photos. The first one is the main photo. */
+  images: z
+    .array(z.string().min(1).max(500))
+    .max(MAX_PHOTOS, `Use up to ${MAX_PHOTOS} photos for each colour`)
+    .refine((urls) => new Set(urls).size === urls.length, "This photo is listed twice")
+    .default([]),
 });
 
 export const catalogueSizeSchema = z
@@ -45,10 +53,12 @@ export const catalogueSizeSchema = z
 /** Why a product can't be shown in the shop yet, or null when it can. */
 export function whyNotShowable(product: {
   priceOnRequest: boolean;
-  colours: unknown[];
+  colours: { images: unknown[] }[];
   sizes: { priceCents: number | null }[];
 }): string | null {
   if (product.colours.length === 0) return "Add at least one colour before showing this product";
+  if (product.colours.every((c) => c.images.length === 0))
+    return "Add at least one photo before showing this product";
   if (product.sizes.length === 0) return "Add at least one version before showing this product";
   if (!product.priceOnRequest && product.sizes.some((s) => s.priceCents === null))
     return "Add a price to every version, or mark the product as price on request";

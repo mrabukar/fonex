@@ -1,6 +1,7 @@
 import type { AdminProduct, ShopProduct } from '@fonex/shared';
-import { startTestApp, type TestApp } from './test-app';
+import { photo, startTestApp, type TestApp } from './test-app';
 import type { PrismaService } from '../src/prisma/prisma.service';
+import { R2Service } from '../src/r2/r2.service';
 
 const ADMIN = '/api/admin/products';
 const SHOP = '/api/shop/products';
@@ -24,7 +25,7 @@ describe('Products', () => {
       { label: 'Processor', value: '' },
     ],
     colours: [
-      { name: 'Orange', swatch: '#F0681E' },
+      { name: 'Orange', swatch: '#F0681E', images: [photo('orange')] },
       { name: 'Navy', swatch: '#262A5C' },
     ],
     sizes: [
@@ -51,7 +52,7 @@ describe('Products', () => {
   /** The product as the editor would send it back. */
   const edited = (p: AdminProduct, change: object = {}) =>
     phone({
-      colours: p.colours.map(({ id, name, swatch }) => ({ id, name, swatch })),
+      colours: p.colours,
       sizes: p.sizes,
       ...change,
     });
@@ -195,7 +196,13 @@ describe('Products', () => {
             // Orange is gone, Navy is renamed and Black is new.
             colours: [
               { name: 'Black', swatch: '#000' },
-              { id: navy.id, name: 'Dark navy', swatch: '#001' },
+              {
+                id: navy.id,
+                name: 'Dark navy',
+                swatch: '#001',
+                // Already saved here, so it stays even though it isn't an upload.
+                images: ['https://example.com/navy.webp'],
+              },
             ],
           }),
         )
@@ -223,8 +230,8 @@ describe('Products', () => {
           `${ADMIN}/${p.id}`,
           edited(p, {
             colours: [
-              { id: a.id, name: b.name, swatch: b.swatch },
-              { id: b.id, name: a.name, swatch: a.swatch },
+              { ...b, id: a.id },
+              { ...a, id: b.id },
             ],
             unavailable: [{ colour: 'Navy', size: '4+64GB' }],
           }),
@@ -281,6 +288,121 @@ describe('Products', () => {
       await admin()
         .post(ADMIN, phone({ colours: [] }))
         .expect(400);
+    });
+  });
+
+  describe('photos', () => {
+    const colours = (orange: string[], navy: string[] = []) => ({
+      colours: [
+        { name: 'Orange', swatch: '#F0681E', images: orange },
+        { name: 'Navy', swatch: '#262A5C', images: navy },
+      ],
+    });
+    const photosOf = (p: AdminProduct) => p.colours.map((c) => c.images);
+    let deleted: jest.SpyInstance;
+    const deletedUrls = () =>
+      (deleted.mock.calls as [string][]).map(([url]) => url).sort();
+
+    beforeEach(() => {
+      deleted = jest
+        .spyOn(R2Service.prototype, 'deleteByPublicUrl')
+        .mockResolvedValue();
+    });
+    afterEach(() => deleted.mockRestore());
+
+    it('gives only admins an address to upload to', async () => {
+      const body = { folder: 'products', contentType: 'image/webp' };
+      await t.stranger().post('/api/admin/photos', body).expect(401);
+      await t.user().post('/api/admin/photos', body).expect(403);
+      const res = await admin().post('/api/admin/photos', body).expect(201);
+      const { publicUrl } = res.body as { publicUrl: string };
+      expect(publicUrl).toMatch(/\/products\/[\w-]+\.webp$/);
+      await create(colours([publicUrl]));
+      for (const change of [
+        { contentType: 'image/svg+xml' },
+        { contentType: 'text/html' },
+        { folder: 'partners' },
+      ])
+        await admin()
+          .post('/api/admin/photos', { ...body, ...change })
+          .expect(400);
+    });
+
+    it('keeps the order, and deletes only photos that were taken off', async () => {
+      const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((n) => photo(n));
+      const p = await create(colours([a, b], [c]));
+      expect(photosOf(p)).toEqual([[a, b], [c]]);
+      const [orange, navy] = p.colours;
+      const res = await admin()
+        .put(
+          `${ADMIN}/${p.id}`,
+          edited(p, {
+            colours: [
+              { ...orange, images: [d, b] },
+              // Moved from the other colour, so it must survive.
+              { ...navy, images: [a] },
+            ],
+          }),
+        )
+        .expect(200);
+      expect(photosOf(res.body as AdminProduct)).toEqual([[d, b], [a]]);
+      expect(deletedUrls()).toEqual([c]);
+    });
+
+    it('deletes the photos of a removed colour and of a deleted product', async () => {
+      const p = await create(colours([photo('a')], [photo('b')]));
+      await admin()
+        .put(`${ADMIN}/${p.id}`, edited(p, { colours: [p.colours[0]] }))
+        .expect(200);
+      expect(deletedUrls()).toEqual([photo('b')]);
+      await admin().delete(`${ADMIN}/${p.id}`).expect(200);
+      expect(deletedUrls()).toEqual([photo('a'), photo('b')]);
+    });
+
+    it('deletes nothing when the save is refused', async () => {
+      const p = await create(colours([photo('a')], [photo('b')]));
+      const change = { colours: [p.colours[0]], brandId: 'missing' };
+      await admin().put(`${ADMIN}/${p.id}`, edited(p, change)).expect(400);
+      expect(deletedUrls()).toEqual([]);
+    });
+
+    it('keeps a photo that another product still uses', async () => {
+      const p = await create(colours([photo('a')]));
+      await create(colours([photo('a')]));
+      await admin().delete(`${ADMIN}/${p.id}`).expect(200);
+      expect(deletedUrls()).toEqual([]);
+    });
+
+    it('still saves when the old file cannot be deleted', async () => {
+      deleted.mockRejectedValue(new Error('storage is down'));
+      const p = await create(colours([photo('a'), photo('b')]));
+      const [orange, navy] = p.colours;
+      const change = {
+        colours: [{ ...orange, images: [photo('b')] }, navy],
+      };
+      await admin().put(`${ADMIN}/${p.id}`, edited(p, change)).expect(200);
+    });
+
+    it.each([
+      ['another site', () => 'https://example.com/products/a.webp'],
+      ['another folder', () => photo('a', 'partners')],
+      ['a path that climbs out', () => photo('../partners/a')],
+      ['a file that is not a photo', () => photo('a').replace('webp', 'html')],
+    ])('refuses a photo from %s', async (_, url) => {
+      await admin()
+        .post(ADMIN, phone(colours([url()])))
+        .expect(400);
+      expect(await prisma.product.count()).toBe(0);
+    });
+
+    it('will not show a product without a photo', async () => {
+      const p = await create({ ...colours([]), visible: false });
+      const res = await admin()
+        .patch(`${ADMIN}/${p.id}/visibility`, { visible: true })
+        .expect(400);
+      expect((res.body as Error).message).toBe(
+        'Add at least one photo before showing this product',
+      );
     });
   });
 

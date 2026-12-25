@@ -8,7 +8,11 @@ import {
   Post,
 } from '@nestjs/common';
 import { Roles } from '@thallesp/nestjs-better-auth';
-import { ShopListItemDto, ShopListOrderDto } from './catalogue.dto';
+import {
+  CategoryPhotoDto,
+  ShopListItemDto,
+  ShopListOrderDto,
+} from './catalogue.dto';
 import { ShopListsService } from './shop-lists.service';
 
 @Controller('admin/categories')
@@ -35,6 +39,11 @@ export class AdminCategoriesController {
   @Patch(':id')
   rename(@Param('id') id: string, @Body() body: ShopListItemDto) {
     return this.lists.rename('category', id, body.name);
+  }
+
+  @Patch(':id/photo')
+  setPhoto(@Param('id') id: string, @Body() body: CategoryPhotoDto) {
+    return this.lists.setCategoryPhoto(id, body.imageUrl);
   }
 
   @Delete(':id')

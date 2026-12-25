@@ -1,5 +1,6 @@
 import type { ShopListItem } from '@fonex/shared';
-import { startTestApp, type TestApp } from './test-app';
+import { photo, startTestApp, type TestApp } from './test-app';
+import { R2Service } from '../src/r2/r2.service';
 
 describe.each([
   ['categories', 'category'],
@@ -124,5 +125,43 @@ describe.each([
     await t.prisma.product.deleteMany();
     await t.admin().delete(`${url}/${id}`).expect(200);
     expect(await names()).toEqual([]);
+  });
+});
+
+describe('category photos', () => {
+  const url = '/api/admin/categories';
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await startTestApp();
+  });
+  afterAll(async () => {
+    await t.prisma.category.deleteMany();
+    await t.close();
+  });
+
+  it('changes the photo and deletes the old one only when nothing uses it', async () => {
+    const deleted = jest
+      .spyOn(R2Service.prototype, 'deleteByPublicUrl')
+      .mockResolvedValue();
+    const res = await t.admin().post(url, { name: 'Audio' }).expect(201);
+    const [{ id }] = res.body as ShopListItem[];
+    const set = (imageUrl: string, who = t.admin()) =>
+      who.patch(`${url}/${id}/photo`, { imageUrl });
+    const [a, b] = [photo('a', 'categories'), photo('b', 'categories')];
+
+    await set(a, t.stranger()).expect(401);
+    await set(a, t.user()).expect(403);
+    await set('https://example.com/categories/a.webp').expect(400);
+    await set(photo('a', 'products')).expect(400);
+    await set(a).expect(200);
+    await set(a).expect(200);
+    expect(deleted).not.toHaveBeenCalled();
+    const changed = await set(b).expect(200);
+    expect((changed.body as ShopListItem[])[0].imageUrl).toBe(b);
+    expect(deleted.mock.calls).toEqual([[a]]);
+    await t.admin().patch(`${url}/missing/photo`, { imageUrl: a }).expect(404);
+    await t.admin().delete(`${url}/${id}`).expect(200);
+    expect(deleted.mock.calls).toEqual([[a], [b]]);
   });
 });

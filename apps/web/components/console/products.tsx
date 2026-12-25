@@ -11,7 +11,6 @@ import { Pic } from "@/components/fx/pic";
 import { useDismiss } from "@/components/fx/use-dismiss";
 import { apiClient, fetchAllPages } from "@/lib/api-client";
 import {
-  centsText,
   cheapest,
   cleanPrice,
   priceText,
@@ -71,9 +70,7 @@ export function Products() {
       setCategories(lists);
       setFailed("");
     } catch (err) {
-      setFailed(
-        messageOf(err, "The products didn’t load. Check your connection and try again."),
-      );
+      setFailed(messageOf(err, "The products didn’t load. Check your connection and try again."));
     }
   }, []);
 
@@ -284,7 +281,7 @@ export function Products() {
         <Overlay label="Delete product" className="dlg" onClose={() => setRemoving(null)}>
           <h2 className="h2">Delete {removing.name}?</h2>
           <p className="mut" style={{ margin: "12px 0 22px" }}>
-            Its colours, versions and prices go too, and this can’t be undone.
+            Its colours, photos, versions and prices go too, and this can’t be undone.
             {removing.visible && " To take it off the shop for now, hide it instead."}
           </p>
           <div className="row wr">
@@ -377,11 +374,11 @@ function Row({
       <div className="pr2">
         {p.priceOnRequest ? (
           <span className="mut">On request</span>
-        ) : p.sizes.length === 1 ? (
+        ) : p.sizes.length === 1 && !p.isOffer ? (
           <PriceInput product={p} onTyping={onTyping} change={change} />
         ) : (
           <Link href={`${page}#price`} className="pin-link" aria-label={`Prices of ${p.name}`}>
-            {best ? `From ${centsText(best.priceCents!)}` : "Add prices"}
+            {best ? priceText(p) : "Add prices"}
           </Link>
         )}
       </div>
@@ -464,7 +461,7 @@ function Row({
   );
 }
 
-/** For products with one size. Saves when the typing is done. */
+/** For products with one version and no offer. Saves when the typing is done. */
 function PriceInput({
   product,
   onTyping,
