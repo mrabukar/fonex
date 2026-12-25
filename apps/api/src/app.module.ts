@@ -8,6 +8,7 @@ import { ContactModule } from './modules/contact/contact.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { ProductsModule } from './modules/products/products.module';
+import { CatalogueModule } from './modules/catalogue/catalogue.module';
 import { PartnersModule } from './modules/partners/partners.module';
 import { NewsModule } from './modules/news/news.module';
 import { HomepageSlidesModule } from './modules/homepage-slides/homepage-slides.module';
@@ -20,6 +21,7 @@ import { HomepageSlidesModule } from './modules/homepage-slides/homepage-slides.
     AdminModule,
     CategoriesModule,
     ProductsModule,
+    CatalogueModule,
     PartnersModule,
     NewsModule,
     HomepageSlidesModule,

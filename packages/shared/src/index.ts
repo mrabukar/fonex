@@ -6,3 +6,4 @@ export * from "./news.schema";
 export * from "./homepage-slide.schema";
 export * from "./pagination.schema";
 export * from "./slugify";
+export * from "./catalogue.schema";
