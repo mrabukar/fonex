@@ -3253,6 +3253,13 @@ a.partner:hover {
 .fx .size-row .pin {
   width: 100%;
 }
+.ar.list-row {
+  grid-template-columns: 52px minmax(0, 1fr) auto auto;
+  gap: 14px;
+}
+.ar.list-row.editing {
+  grid-template-columns: 52px minmax(0, 1fr);
+}
 .fx .phg .drop {
   position: absolute;
   top: 4px;
@@ -3288,6 +3295,15 @@ a.partner:hover {
   }
   .fx .pin-link {
     width: 100%;
+  }
+  .ar.list-row:not(.editing) {
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    row-gap: 0;
+  }
+  /* The arrows and delete go under the name, lined up with it. */
+  .ar.list-row .moves {
+    grid-area: 2 / 2 / auto / -1;
+    margin-left: -12px;
   }
 }
 .fx:has(> .auth) {

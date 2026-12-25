@@ -7,3 +7,4 @@ export * from "./homepage-slide.schema";
 export * from "./pagination.schema";
 export * from "./slugify";
 export * from "./catalogue.schema";
+export * from "./shop-list.schema";

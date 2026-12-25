@@ -1,38 +1,17 @@
-import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
 import type { AdminProduct, ShopProduct } from '@fonex/shared';
-import { ZodValidationPipe } from 'nestjs-zod';
-import request from 'supertest';
-import { App } from 'supertest/types';
-import { AppModule } from '../src/app.module';
-import { auth } from '../src/auth/auth';
-import { PrismaService } from '../src/prisma/prisma.service';
+import { startTestApp, type TestApp } from './test-app';
+import type { PrismaService } from '../src/prisma/prisma.service';
 
 const ADMIN = '/api/admin/products';
 const SHOP = '/api/shop/products';
 
 describe('Products', () => {
-  let app: INestApplication<App>;
+  let t: TestApp;
   let prisma: PrismaService;
-  let adminCookie: string[];
-  let userCookie: string[];
   let categoryId: string;
   let brandId: string;
-
-  const as = (cookie: string[]) => ({
-    get: (url: string) =>
-      request(app.getHttpServer()).get(url).set('Cookie', cookie),
-    post: (url: string, body: object) =>
-      request(app.getHttpServer()).post(url).set('Cookie', cookie).send(body),
-    put: (url: string, body: object) =>
-      request(app.getHttpServer()).put(url).set('Cookie', cookie).send(body),
-    patch: (url: string, body: object) =>
-      request(app.getHttpServer()).patch(url).set('Cookie', cookie).send(body),
-    delete: (url: string) =>
-      request(app.getHttpServer()).delete(url).set('Cookie', cookie),
-  });
-  const admin = () => as(adminCookie);
-  const shopper = () => as([]);
+  const admin = () => t.admin();
+  const shopper = () => t.stranger();
 
   const phone = (change: object = {}) => ({
     name: 'KXD A5',
@@ -77,30 +56,9 @@ describe('Products', () => {
       ...change,
     });
 
-  async function signIn(email: string, role: 'admin' | 'user') {
-    const password = 'only-for-tests-1';
-    await auth.api.createUser({ body: { email, password, name: role, role } });
-    const res = await request(app.getHttpServer())
-      .post('/api/auth/sign-in/email')
-      .set('Origin', 'http://localhost:3000')
-      .send({ email, password })
-      .expect(200);
-    return res.get('Set-Cookie') ?? [];
-  }
-
   beforeAll(async () => {
-    if (!process.env.DATABASE_URL?.includes('127.0.0.1'))
-      throw new Error('These tests delete data and need the test database');
-    const module = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-    app = module.createNestApplication({ bodyParser: false });
-    app.setGlobalPrefix('api');
-    app.useGlobalPipes(new ZodValidationPipe());
-    await app.init();
-    prisma = app.get(PrismaService);
-    adminCookie = await signIn('admin@example.com', 'admin');
-    userCookie = await signIn('user@example.com', 'user');
+    t = await startTestApp();
+    prisma = t.prisma;
     const category = { name: 'Phones', slug: 'phones' };
     categoryId = (await prisma.category.create({ data: category })).id;
     brandId = (
@@ -109,16 +67,19 @@ describe('Products', () => {
   });
 
   afterEach(() => prisma.product.deleteMany());
-  afterAll(() => app.close());
+  afterAll(async () => {
+    await prisma.category.deleteMany();
+    await prisma.brand.deleteMany();
+    await t.close();
+  });
 
   describe('who can do what', () => {
     it('refuses strangers and users who are not admins', async () => {
       const { id } = await create();
-      for (const [cookie, status] of [
-        [[], 401],
-        [userCookie, 403],
+      for (const [who, status] of [
+        [t.stranger(), 401],
+        [t.user(), 403],
       ] as const) {
-        const who = as([...cookie]);
         await who.get(ADMIN).expect(status);
         await who.get(`${ADMIN}/${id}`).expect(status);
         await who.post(ADMIN, phone()).expect(status);

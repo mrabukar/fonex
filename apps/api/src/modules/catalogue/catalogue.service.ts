@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  slugify,
   toPaginatedResult,
   whyNotShowable,
   type AdminProductsQuery,
@@ -20,6 +19,7 @@ import {
   toShopProduct,
   toShopProductDetails,
 } from './catalogue.mapper';
+import { pickSlug } from './pick-slug';
 
 type Tx = Prisma.TransactionClient;
 
@@ -289,17 +289,13 @@ export class CatalogueService {
       );
   }
 
-  /** Adds -2, -3 and so on until nothing else uses the slug. */
   private async freeSlug(tx: Tx, name: string) {
-    const base = slugify(name) || 'product';
-    const rows = await tx.product.findMany({
-      where: { slug: { startsWith: base } },
-      select: { slug: true },
-    });
-    const taken = new Set(rows.map((row) => row.slug));
-    let slug = base;
-    for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
-    return slug;
+    const rows = await tx.product.findMany({ select: { slug: true } });
+    return pickSlug(
+      name,
+      'product',
+      rows.map((row) => row.slug),
+    );
   }
 
   /** Saves everything or nothing, then returns the saved product. */

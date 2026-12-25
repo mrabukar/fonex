@@ -14,6 +14,7 @@ type Item = { label: string; href: string; icon: IconName; count?: number };
 const shopItems: Item[] = [
   { label: "Products", href: "/admin/products", icon: "box" },
   { label: "Categories", href: "/admin/categories", icon: "list" },
+  { label: "Brands", href: "/admin/brands", icon: "tag" },
   { label: "Homepage", href: "/admin/homepage", icon: "home" },
   { label: "News", href: "/admin/news", icon: "news" },
   { label: "Partners", href: "/admin/partners", icon: "store" },

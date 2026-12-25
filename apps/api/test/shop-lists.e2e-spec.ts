@@ -1,0 +1,128 @@
+import type { ShopListItem } from '@fonex/shared';
+import { startTestApp, type TestApp } from './test-app';
+
+describe.each([
+  ['categories', 'category'],
+  ['brands', 'brand'],
+] as const)('%s', (path, list) => {
+  const url = `/api/admin/${path}`;
+  let t: TestApp;
+
+  const add = async (name: string) => {
+    const res = await t.admin().post(url, { name }).expect(201);
+    return res.body as ShopListItem[];
+  };
+  const names = async () => {
+    const res = await t.admin().get(url).expect(200);
+    return (res.body as ShopListItem[]).map((item) => item.name);
+  };
+
+  beforeAll(async () => {
+    t = await startTestApp();
+  });
+  afterEach(async () => {
+    await t.prisma.product.deleteMany();
+    await t.prisma.category.deleteMany();
+    await t.prisma.brand.deleteMany();
+  });
+  afterAll(() => t.close());
+
+  it('refuses strangers and users who are not admins', async () => {
+    const [{ id }] = await add('Audio');
+    for (const [who, status] of [
+      [t.stranger(), 401],
+      [t.user(), 403],
+    ] as const) {
+      await who.get(url).expect(status);
+      await who.post(url, { name: 'X' }).expect(status);
+      await who.patch(`${url}/order`, { ids: [id] }).expect(status);
+      await who.patch(`${url}/${id}`, { name: 'X' }).expect(status);
+      await who.delete(`${url}/${id}`).expect(status);
+    }
+    expect(await names()).toEqual(['Audio']);
+  });
+
+  it('adds to the end and refuses a name already used, ignoring case', async () => {
+    await add('Phones');
+    const items = await add('Solar & lighting');
+    expect(items.map((i) => [i.name, i.slug, i.productCount])).toEqual([
+      ['Phones', 'phones', 0],
+      ['Solar & lighting', 'solar-lighting', 0],
+    ]);
+    const res = await t.admin().post(url, { name: ' phones ' }).expect(409);
+    expect((res.body as Error).message).toBe(`You already have that ${list}.`);
+    await t.admin().post(url, { name: '  ' }).expect(400);
+  });
+
+  it('keeps names unique when the same one is added twice at once', async () => {
+    const results = await Promise.all(
+      ['Audio', 'audio', 'AUDIO'].map((name) => t.admin().post(url, { name })),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+  });
+
+  it('renames without changing the link', async () => {
+    const [{ id }] = await add('Audio');
+    await add('Phones');
+    await t.admin().patch(`${url}/${id}`, { name: 'phones' }).expect(409);
+    const res = await t
+      .admin()
+      .patch(`${url}/${id}`, { name: 'AUDIO gear' })
+      .expect(200);
+    expect((res.body as ShopListItem[])[0]).toMatchObject({
+      name: 'AUDIO gear',
+      slug: 'audio',
+    });
+    // Changing only the capitals is allowed.
+    await t.admin().patch(`${url}/${id}`, { name: 'Audio Gear' }).expect(200);
+    await t.admin().patch(`${url}/missing`, { name: 'X' }).expect(404);
+  });
+
+  it('reorders, and refuses an order that is out of date', async () => {
+    await add('A');
+    await add('B');
+    const [a, b, c] = await add('C');
+    await t
+      .admin()
+      .patch(`${url}/order`, { ids: [c.id, a.id, b.id] })
+      .expect(200);
+    expect(await names()).toEqual(['C', 'A', 'B']);
+    for (const ids of [
+      [a.id, b.id],
+      [a.id, a.id, b.id],
+      [a.id, b.id, 'missing'],
+    ])
+      await t.admin().patch(`${url}/order`, { ids }).expect(409);
+    expect(await names()).toEqual(['C', 'A', 'B']);
+    await t.admin().delete(`${url}/${a.id}`).expect(200);
+    await add('D');
+    expect(await names()).toEqual(['C', 'B', 'D']);
+  });
+
+  it('deletes only when no product uses it', async () => {
+    const [{ id }] = await add('Audio');
+    const categoryId =
+      list === 'category'
+        ? id
+        : (
+            await t.prisma.category.create({
+              data: { name: 'Any', slug: 'any' },
+            })
+          ).id;
+    await t.prisma.product.create({
+      data: {
+        name: 'Earbuds',
+        type: 'earbuds',
+        categoryId,
+        ...(list === 'brand' ? { brandId: id } : {}),
+      },
+    });
+    const res = await t.admin().delete(`${url}/${id}`).expect(409);
+    expect((res.body as Error).message).toBe(
+      'Audio still has 1 product. Move it first.',
+    );
+    await t.prisma.product.deleteMany();
+    await t.admin().delete(`${url}/${id}`).expect(200);
+    expect(await names()).toEqual([]);
+  });
+});

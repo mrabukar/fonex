@@ -102,38 +102,6 @@ export function addReview(review: Omit<Review, "id" | "at">) {
   reviews.set((all) => [{ ...review, id: `r${Date.now()}`, at: new Date().toISOString() }, ...all]);
 }
 
-/* Categories */
-
-export function addCategory(name: string) {
-  categories.set((all) => [
-    ...all,
-    {
-      id: freeSlug(
-        name,
-        all.map((c) => c.id),
-      ),
-      name,
-      tile: "#F4F6FB",
-      image: "/shop/logo.webp",
-    },
-  ]);
-}
-
-export function renameCategory(id: string, name: string) {
-  categories.set((all) => all.map((c) => (c.id === id ? { ...c, name } : c)));
-}
-
-export function moveCategory(id: string, by: -1 | 1) {
-  categories.set((all) => {
-    const from = all.findIndex((c) => c.id === id);
-    const to = from + by;
-    if (from < 0 || to < 0 || to >= all.length) return all;
-    const next = [...all];
-    [next[from], next[to]] = [next[to], next[from]];
-    return next;
-  });
-}
-
 /* Cart and wishlist */
 
 /** The most one cart can hold of a size, across all colours. Pre-orders and uncounted stock have no limit. */

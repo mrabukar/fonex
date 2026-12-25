@@ -4,6 +4,8 @@ import {
   catalogueProductSchema,
   productAvailabilitySchema,
   productVisibilitySchema,
+  shopListItemSchema,
+  shopListOrderSchema,
 } from '@fonex/shared';
 
 export class CatalogueProductDto extends createZodDto(catalogueProductSchema) {}
@@ -16,3 +18,5 @@ export class ProductVisibilityDto extends createZodDto(
 export class ProductAvailabilityDto extends createZodDto(
   productAvailabilitySchema,
 ) {}
+export class ShopListItemDto extends createZodDto(shopListItemSchema) {}
+export class ShopListOrderDto extends createZodDto(shopListOrderSchema) {}

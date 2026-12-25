@@ -1,0 +1,76 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import { Roles } from '@thallesp/nestjs-better-auth';
+import { ShopListItemDto, ShopListOrderDto } from './catalogue.dto';
+import { ShopListsService } from './shop-lists.service';
+
+@Controller('admin/categories')
+@Roles(['admin'])
+export class AdminCategoriesController {
+  constructor(private readonly lists: ShopListsService) {}
+
+  @Get()
+  findAll() {
+    return this.lists.findAll('category');
+  }
+
+  @Post()
+  create(@Body() body: ShopListItemDto) {
+    return this.lists.create('category', body.name);
+  }
+
+  // Must stay above ":id", which would match "order" too.
+  @Patch('order')
+  reorder(@Body() body: ShopListOrderDto) {
+    return this.lists.reorder('category', body.ids);
+  }
+
+  @Patch(':id')
+  rename(@Param('id') id: string, @Body() body: ShopListItemDto) {
+    return this.lists.rename('category', id, body.name);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.lists.remove('category', id);
+  }
+}
+
+@Controller('admin/brands')
+@Roles(['admin'])
+export class AdminBrandsController {
+  constructor(private readonly lists: ShopListsService) {}
+
+  @Get()
+  findAll() {
+    return this.lists.findAll('brand');
+  }
+
+  @Post()
+  create(@Body() body: ShopListItemDto) {
+    return this.lists.create('brand', body.name);
+  }
+
+  // Must stay above ":id", which would match "order" too.
+  @Patch('order')
+  reorder(@Body() body: ShopListOrderDto) {
+    return this.lists.reorder('brand', body.ids);
+  }
+
+  @Patch(':id')
+  rename(@Param('id') id: string, @Body() body: ShopListItemDto) {
+    return this.lists.rename('brand', id, body.name);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.lists.remove('brand', id);
+  }
+}

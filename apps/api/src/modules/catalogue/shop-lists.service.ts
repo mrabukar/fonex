@@ -1,0 +1,153 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { ShopListItem } from '@fonex/shared';
+import { PrismaService } from '../../prisma/prisma.service';
+import { pickSlug } from './pick-slug';
+
+export type ShopList = 'category' | 'brand';
+type Tx = Prisma.TransactionClient;
+type Row = Prisma.BrandGetPayload<{ include: typeof withCount }> &
+  Pick<ShopListItem, 'imageUrl' | 'tile'>;
+
+const withCount = { _count: { select: { products: true } } } as const;
+
+const plural = { category: 'categories', brand: 'brands' };
+// The development database is far away, so a few round trips can take seconds.
+const SAVE_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+
+/** Categories and brands work the same way. Every change returns the whole list. */
+@Injectable()
+export class ShopListsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  findAll(list: ShopList) {
+    return this.read(this.prisma, list);
+  }
+
+  create(list: ShopList, name: string) {
+    return this.change(list, async (table, items) => {
+      this.assertFree(list, items, name);
+      await table.create({
+        data: {
+          name,
+          slug: pickSlug(
+            name,
+            list,
+            items.map((item) => item.slug),
+          ),
+          position: Math.max(-1, ...items.map((item) => item.position)) + 1,
+        },
+      });
+    });
+  }
+
+  /** The slug stays the same, so shared links and filters keep working. */
+  rename(list: ShopList, id: string, name: string) {
+    return this.change(list, async (table, items) => {
+      this.find(list, items, id);
+      this.assertFree(list, items, name, id);
+      await table.update({ where: { id }, data: { name } });
+    });
+  }
+
+  reorder(list: ShopList, ids: string[]) {
+    return this.change(list, async (table, items) => {
+      const same =
+        ids.length === items.length &&
+        items.every((item) => ids.includes(item.id));
+      if (!same)
+        throw new ConflictException(
+          `The ${plural[list]} were changed by someone else. Reload the page and try again.`,
+        );
+      for (const [position, id] of ids.entries())
+        if (this.find(list, items, id).position !== position)
+          await table.update({ where: { id }, data: { position } });
+    });
+  }
+
+  remove(list: ShopList, id: string) {
+    return this.change(list, async (table, items) => {
+      const item = this.find(list, items, id);
+      const count = item._count.products;
+      if (count > 0)
+        throw new ConflictException(
+          count === 1
+            ? `${item.name} still has 1 product. Move it first.`
+            : `${item.name} still has ${count} products. Move them first.`,
+        );
+      await table.delete({ where: { id } });
+    });
+  }
+
+  private async change(
+    list: ShopList,
+    work: (table: Prisma.BrandDelegate, items: Row[]) => Promise<void>,
+  ) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // Changes to one list take turns, so names and positions can't clash.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`shop-list:${list}`}))`;
+        await work(this.table(tx, list), await this.rows(tx, list));
+        return this.read(tx, list);
+      }, SAVE_OPTIONS);
+    } catch (error) {
+      // A product was added while this item was being deleted.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2003'
+      )
+        throw new ConflictException(
+          'A product was just added here. Move it first.',
+        );
+      throw error;
+    }
+  }
+
+  private async read(db: Tx, list: ShopList): Promise<ShopListItem[]> {
+    const rows = await this.rows(db, list);
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      productCount: row._count.products,
+      ...(list === 'category'
+        ? { imageUrl: row.imageUrl, tile: row.tile }
+        : {}),
+    }));
+  }
+
+  private rows(db: Tx, list: ShopList): Promise<Row[]> {
+    return this.table(db, list).findMany({
+      include: withCount,
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  /** Both tables have the same name, slug, position and products fields. */
+  private table(db: Tx, list: ShopList) {
+    return list === 'brand'
+      ? db.brand
+      : (db.category as unknown as Prisma.BrandDelegate);
+  }
+
+  private find(list: ShopList, items: Row[], id: string) {
+    const item = items.find((row) => row.id === id);
+    if (!item)
+      throw new NotFoundException(
+        `This ${list} no longer exists. Reload the page.`,
+      );
+    return item;
+  }
+
+  private assertFree(list: ShopList, items: Row[], name: string, except = '') {
+    const taken = items.some(
+      (row) =>
+        row.id !== except && row.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (taken) throw new ConflictException(`You already have that ${list}.`);
+  }
+}

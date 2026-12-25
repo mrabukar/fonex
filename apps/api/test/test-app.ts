@@ -1,0 +1,64 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { ZodValidationPipe } from 'nestjs-zod';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { AppModule } from '../src/app.module';
+import { auth } from '../src/auth/auth';
+import { PrismaService } from '../src/prisma/prisma.service';
+
+export type TestApp = Awaited<ReturnType<typeof startTestApp>>;
+
+/** The real API on the temporary database, with an admin and an ordinary user signed in. */
+export async function startTestApp() {
+  if (!process.env.DATABASE_URL?.includes('127.0.0.1'))
+    throw new Error('These tests delete data and need the test database');
+  const module = await Test.createTestingModule({
+    imports: [AppModule],
+  }).compile();
+  const app: INestApplication<App> = module.createNestApplication({
+    bodyParser: false,
+  });
+  app.setGlobalPrefix('api');
+  app.useGlobalPipes(new ZodValidationPipe());
+  await app.init();
+
+  const as = (cookie: string[]) => {
+    const send =
+      (method: 'get' | 'post' | 'put' | 'patch' | 'delete') =>
+      (url: string, body?: object) =>
+        request(app.getHttpServer())
+          [method](url)
+          .set('Cookie', cookie)
+          .send(body);
+    return {
+      get: send('get'),
+      post: send('post'),
+      put: send('put'),
+      patch: send('patch'),
+      delete: send('delete'),
+    };
+  };
+
+  async function signIn(role: 'admin' | 'user') {
+    const password = 'only-for-tests-1';
+    const email = `${role}-${Date.now()}@example.com`;
+    await auth.api.createUser({ body: { email, password, name: role, role } });
+    const res = await request(app.getHttpServer())
+      .post('/api/auth/sign-in/email')
+      .set('Origin', 'http://localhost:3000')
+      .send({ email, password })
+      .expect(200);
+    return as(res.get('Set-Cookie') ?? []);
+  }
+
+  const admin = await signIn('admin');
+  const user = await signIn('user');
+  return {
+    prisma: app.get(PrismaService),
+    admin: () => admin,
+    user: () => user,
+    stranger: () => as([]),
+    close: () => app.close(),
+  };
+}
