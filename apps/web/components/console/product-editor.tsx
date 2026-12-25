@@ -1,53 +1,78 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { whyNotShowable, type AdminProduct, type ShopListItem } from "@fonex/shared";
 import { toast } from "sonner";
 import { Icon } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
 import { Pic } from "@/components/fx/pic";
-import { productPrice } from "@/components/shop/product-price";
-import { useHydrated } from "@/lib/mock/create-store";
-import { freeSlug, saveProduct, useCategories, useProducts } from "@/lib/mock/stores";
-import { stockLabels, type Product, type ProductColour, type Stock } from "@/lib/mock/types";
-import { PhotoButton } from "./photo-button";
-import { cleanPrice, toPrice } from "./products";
+import { apiClient, ApiError } from "@/lib/api-client";
+import { centsText, cheapest, cleanPrice, priceText, toCents } from "@/lib/catalogue";
+import { colourName } from "@/lib/colour-name";
+import { LeaveGuard } from "./leave-guard";
+import { messageOf } from "./message-of";
+import {
+  blankPhoneSpecs,
+  check,
+  emptyDraft,
+  newKey,
+  newSize,
+  toDraft,
+  type ColourDraft,
+  type ProductDraft,
+  type SizeDraft,
+  type SpecDraft,
+} from "./product-draft";
 
+const PATH = "/api/admin/products";
 const SUMMARY_LIMIT = 120;
-const phoneSpecs = [
-  "Screen",
-  "Main camera",
-  "Battery",
-  "Processor",
-  "SIM and network",
-  "In the box",
-];
+const examples: Record<string, string> = { Screen: "6.88-inch HD", Battery: "5000mAh" };
 
-/** Prices and units are kept as typed until the page is saved. */
-type SizeDraft = { key: number; label: string; price: string; units: string };
+/** Matches "phones" and "keypad-phones", but not "headphones". */
+const isPhone = (categories: ShopListItem[], id: string) =>
+  /(^|-)phones?$/.test(categories.find((c) => c.id === id)?.slug ?? "");
 
-const emptyProduct: Product = {
-  id: "",
-  name: "",
-  brand: "",
-  categoryId: "phones",
-  summary: "",
-  description: "",
-  stock: "in_stock",
-  priceOnRequest: false,
-  visible: false,
-  colours: [],
-  sizes: [{ label: "", price: null, units: null }],
-  specs: phoneSpecs.map((label) => ({ label, value: "" })),
-  addedRank: 0,
+type Loaded = {
+  product: AdminProduct | null;
+  categories: ShopListItem[];
+  brands: ShopListItem[];
 };
 
 export function ProductEditor({ id }: { id: string }) {
-  const hydrated = useHydrated();
-  const saved = useProducts().find((p) => p.id === id);
-  if (!hydrated) return null;
-  if (!saved && id !== "new") {
+  const isNew = id === "new";
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [failed, setFailed] = useState("");
+  const [missing, setMissing] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [product, categories, brands] = await Promise.all([
+        isNew ? null : apiClient.get<AdminProduct>(`${PATH}/${id}`),
+        apiClient.get<ShopListItem[]>("/api/admin/categories"),
+        apiClient.get<ShopListItem[]>("/api/admin/brands"),
+      ]);
+      setLoaded({ product, categories, brands });
+      setFailed("");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return setMissing(true);
+      setFailed(messageOf(err, "The product didn’t load. Check your connection and try again."));
+    }
+  }, [id, isNew]);
+
+  useEffect(() => {
+    // State is only set after the request comes back.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  // The list links to "#price", which isn't on the page until the product has loaded.
+  useEffect(() => {
+    if (loaded && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }, [loaded]);
+
+  if (missing)
     return (
       <div className="empty">
         <h1 className="h2">We can’t find that product</h1>
@@ -56,94 +81,168 @@ export function ProductEditor({ id }: { id: string }) {
         </Link>
       </div>
     );
-  }
-  return <Editor initial={saved ?? emptyProduct} />;
+  if (failed)
+    return (
+      <div className="empty" role="alert">
+        <p className="hint e">{failed}</p>
+        <button type="button" className="btn sec2" onClick={() => void load()}>
+          Try again
+        </button>
+      </div>
+    );
+  if (!loaded)
+    return (
+      <p className="mut" role="status">
+        Loading {isNew ? "the form" : "the product"}…
+      </p>
+    );
+  if (!loaded.categories.length)
+    return (
+      <div className="empty">
+        <h1 className="h2">Add a category first</h1>
+        <p className="mut">Every product belongs to a category.</p>
+        <Link href="/admin/categories" className="btn pri">
+          Categories
+        </Link>
+      </div>
+    );
+  return <Editor {...loaded} />;
 }
 
-function Editor({ initial }: { initial: Product }) {
+function Editor({ product, categories, brands }: Loaded) {
   const router = useRouter();
-  const products = useProducts();
-  const categories = useCategories();
-  const isNew = !initial.id;
-  const [draft, setDraft] = useState(initial);
-  const [sizes, setSizes] = useState<SizeDraft[]>(() =>
-    initial.sizes.map((s, key) => ({
-      key,
-      label: s.label,
-      price: s.price === null ? "" : String(s.price),
-      units: s.units === null ? "" : String(s.units),
-    })),
+  const [saved, setSaved] = useState(product);
+  const [draft, setDraft] = useState<ProductDraft>(() =>
+    product ? toDraft(product) : emptyDraft(categories[0].id),
   );
-  const [picked, setPicked] = useState(0);
-  const [status, setStatus] = useState<"" | "edited" | "saved">("");
-  const [nameMissing, setNameMissing] = useState(false);
-  const [addingColour, setAddingColour] = useState(false);
+  const [picked, setPicked] = useState(draft.colours[0]?.key ?? "");
+  const [status, setStatus] = useState<"" | "edited" | "saving" | "saved">("");
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const [colourForm, setColourForm] = useState<"" | "add" | "edit">("");
+  const page = useRef<HTMLDivElement>(null);
 
-  function edit(change: Partial<Product>) {
+  useEffect(() => {
+    if (Object.keys(problems).length)
+      page.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+  }, [problems]);
+
+  function edit(change: Partial<ProductDraft>) {
     setDraft((d) => ({ ...d, ...change }));
     setStatus("edited");
+    setProblems({});
   }
-  function editSize(key: number, change: Partial<SizeDraft>) {
-    setSizes((all) => all.map((s) => (s.key === key ? { ...s, ...change } : s)));
-    setStatus("edited");
-  }
+  const editSize = (key: string, change: Partial<SizeDraft>) =>
+    edit({ sizes: draft.sizes.map((s) => (s.key === key ? { ...s, ...change } : s)) });
+  const editColour = (key: string, change: Partial<ColourDraft>) =>
+    edit({ colours: draft.colours.map((c) => (c.key === key ? { ...c, ...change } : c)) });
+  const editSpec = (key: string, change: Partial<SpecDraft>) =>
+    edit({ specs: draft.specs.map((s) => (s.key === key ? { ...s, ...change } : s)) });
 
-  const colour = draft.colours[picked] as ProductColour | undefined;
-  const editColour = (change: Partial<ProductColour>) =>
-    edit({ colours: draft.colours.map((c, i) => (i === picked ? { ...c, ...change } : c)) });
-
-  const current: Product = {
-    ...draft,
-    sizes: sizes.map((s) => ({
-      label: s.label.trim(),
-      price: toPrice(s.price),
-      units: s.units === "" ? null : Number(s.units),
+  const colour = draft.colours.find((c) => c.key === picked) ?? draft.colours[0];
+  const priced = {
+    priceOnRequest: draft.priceOnRequest,
+    colours: draft.colours,
+    sizes: draft.sizes.map((s) => ({
+      priceCents: toCents(s.price),
+      oldPriceCents: toCents(s.oldPrice),
     })),
   };
-  const hasPhoto = current.colours.some((c) => c.image);
+  const lowest = draft.priceOnRequest ? null : cheapest(priced);
+  const someOn = draft.colours.some((c) => draft.sizes.some((s) => !c.off.includes(s.key)));
   const checklist = [
     {
       label: "Name and short description",
-      done: Boolean(current.name.trim() && current.summary.trim()),
+      done: Boolean(draft.name.trim() && draft.summary.trim()),
     },
-    { label: "At least one photo", done: hasPhoto },
+    { label: "At least one colour", done: draft.colours.length > 0 },
     {
-      label: "A price for each size",
-      done:
-        current.priceOnRequest ||
-        (current.sizes.length > 0 && current.sizes.every((s) => s.price !== null)),
+      label: "A price for each version",
+      done: draft.priceOnRequest || priced.sizes.every((s) => s.priceCents !== null),
     },
-    { label: "Units in stock", done: current.sizes.some((s) => (s.units ?? 0) > 0) },
-    { label: "All specifications", done: current.specs.every((s) => s.value.trim()) },
+    { label: "Something switched on to order", done: someOn },
   ];
 
-  function save() {
-    if (!current.name.trim()) {
-      setNameMissing(true);
-      document.getElementById("product-name")?.focus();
-      return;
-    }
-    const id = current.id || freeSlug(current.name, [...products.map((p) => p.id), "new"]);
-    const next: Product = {
-      ...current,
-      id,
-      name: current.name.trim(),
-      brand: current.brand.trim() || "Other",
-      description: current.description.trim() || current.summary.trim(),
-      visible: current.visible && hasPhoto,
-      addedRank: current.addedRank || Math.max(0, ...products.map((p) => p.addedRank)) + 1,
-    };
-    saveProduct(next);
-    setDraft(next);
-    setStatus("saved");
-    if (current.visible && !hasPhoto)
-      toast("Saved, but kept out of the shop until it has a photo.");
-    else toast.success(`${next.name} saved`);
-    if (isNew) router.replace(`/admin/products/${id}`);
+  const phone = isPhone(categories, draft.categoryId);
+  const versionName = phone ? "Memory and storage" : "Version";
+
+  /** A new product starts with the phone list, which only makes sense for phones. */
+  function changeCategory(categoryId: string) {
+    const untouched = !saved && draft.specs.every((s) => !s.value.trim() && !s.custom);
+    edit({
+      categoryId,
+      ...(untouched ? { specs: isPhone(categories, categoryId) ? blankPhoneSpecs() : [] } : {}),
+    });
   }
 
+  async function save() {
+    if (status === "saving") return;
+    // An unfinished product is still saved, but stays out of the shop.
+    const notReady = draft.visible ? whyNotShowable(priced) : null;
+    const result = check(notReady ? { ...draft, visible: false } : draft, phone);
+    if ("problems" in result) return setProblems(result.problems);
+    setStatus("saving");
+    try {
+      const next = saved
+        ? await apiClient.put<AdminProduct>(`${PATH}/${saved.id}`, result.input)
+        : await apiClient.post<AdminProduct>(PATH, result.input);
+      const nextDraft = toDraft(next);
+      const at = draft.colours.findIndex((c) => c.key === colour?.key);
+      setSaved(next);
+      setDraft(nextDraft);
+      setPicked(nextDraft.colours[at]?.key ?? "");
+      setStatus("saved");
+      if (notReady) toast(`Saved, but kept out of the shop. ${notReady}.`);
+      else toast.success(`${next.name} saved`);
+      if (!saved) router.replace(`/admin/products/${next.id}`);
+    } catch (err) {
+      setStatus("edited");
+      toast.error(messageOf(err, "The product wasn’t saved. Try again."));
+    }
+  }
+
+  const problem = (path: string) =>
+    problems[path] && (
+      <span className="hint e" id={`problem-${path}`} key={path}>
+        {problems[path]}
+      </span>
+    );
+  /** Marks a field that has a problem, and links it to the message. */
+  const field = (path: string, className = "in") => ({
+    className: problems[path] ? `${className} err` : className,
+    "aria-invalid": Boolean(problems[path]),
+    "aria-describedby": problems[path] ? `problem-${path}` : undefined,
+  });
+  const text = (key: "code" | "warranty" | "tag", label: string, hint: string, max: number) => (
+    <div className="fld">
+      <label htmlFor={`product-${key}`}>{label}</label>
+      <input
+        id={`product-${key}`}
+        {...field(key)}
+        maxLength={max}
+        value={draft[key]}
+        onChange={(e) => edit({ [key]: e.target.value })}
+      />
+      {problem(key) || <span className="hint">{hint}</span>}
+    </div>
+  );
+  const tick = (key: "priceOnRequest" | "preOrder", label: string) => (
+    <button
+      type="button"
+      className={draft[key] ? "tick on" : "tick"}
+      role="checkbox"
+      aria-checked={draft[key]}
+      onClick={() => edit({ [key]: !draft[key] })}
+    >
+      <span className={draft[key] ? "cb on" : "cb"}>
+        <Icon name="check" size={14} strokeWidth={2.8} />
+      </span>
+      {label}
+    </button>
+  );
+
   return (
-    <>
+    <div ref={page} inert={status === "saving"}>
+      <LeaveGuard active={status === "edited"} />
       <div className="savebar">
         <div className="row" style={{ gap: 10, minWidth: 0 }}>
           <Link
@@ -155,24 +254,25 @@ function Editor({ initial }: { initial: Product }) {
             <Icon name="back" />
           </Link>
           <h1 className="h2">{draft.name || "New product"}</h1>
-          <span className={`no-m ${draft.visible ? "tag g" : "tag m"}`}>
-            {draft.visible ? "In shop" : "Hidden"}
+          <span className={`no-m ${saved?.visible ? "tag g" : "tag m"}`}>
+            {saved?.visible ? "In shop" : "Hidden"}
           </span>
         </div>
         <div className="row">
           <span className="sm mut no-m" role="status">
             {status === "edited" ? "Not saved yet" : status === "saved" ? "Saved" : ""}
           </span>
-          {!isNew && initial.visible && (
-            <Link href={`/products/${draft.id}`} className="btn sec2 no-m">
-              View in shop
-            </Link>
-          )}
-          <button type="button" className="btn pri" onClick={save}>
-            Save changes
+          <button type="button" className="btn pri" onClick={() => void save()}>
+            {status === "saving" ? "Saving…" : "Save changes"}
           </button>
         </div>
       </div>
+
+      {Object.keys(problems).length > 0 && (
+        <p className="hint e" role="alert" style={{ marginBottom: 20 }}>
+          Not saved yet. {[...new Set(Object.values(problems))].join(". ")}.
+        </p>
+      )}
 
       <div className="acol">
         <div>
@@ -185,23 +285,21 @@ function Editor({ initial }: { initial: Product }) {
                 <label htmlFor="product-name">Name</label>
                 <input
                   id="product-name"
-                  className={nameMissing ? "in err" : "in"}
+                  {...field("name")}
+                  maxLength={120}
                   value={draft.name}
-                  onChange={(e) => {
-                    edit({ name: e.target.value });
-                    setNameMissing(false);
-                  }}
+                  onChange={(e) => edit({ name: e.target.value })}
                 />
-                {nameMissing && <span className="hint e">Add a name first.</span>}
+                {problem("name")}
               </div>
               <div className="g2">
                 <div className="fld">
                   <label htmlFor="product-category">Category</label>
                   <select
                     id="product-category"
-                    className="in"
+                    {...field("categoryId")}
                     value={draft.categoryId}
-                    onChange={(e) => edit({ categoryId: e.target.value })}
+                    onChange={(e) => changeCategory(e.target.value)}
                   >
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -212,41 +310,67 @@ function Editor({ initial }: { initial: Product }) {
                 </div>
                 <div className="fld">
                   <label htmlFor="product-brand">Brand</label>
-                  <input
+                  <select
                     id="product-brand"
-                    className="in"
-                    list="brands"
-                    value={draft.brand}
-                    onChange={(e) => edit({ brand: e.target.value })}
-                  />
-                  <datalist id="brands">
-                    {[...new Set(products.map((p) => p.brand))].map((b) => (
-                      <option key={b} value={b} />
+                    {...field("brandId")}
+                    value={draft.brandId}
+                    onChange={(e) => edit({ brandId: e.target.value })}
+                  >
+                    <option value="">No brand</option>
+                    {brands.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
                     ))}
-                  </datalist>
+                  </select>
                 </div>
               </div>
               <div className="fld">
                 <label htmlFor="product-summary">Short description</label>
                 <input
                   id="product-summary"
-                  className="in"
+                  {...field("summary")}
                   maxLength={SUMMARY_LIMIT}
                   value={draft.summary}
                   onChange={(e) => edit({ summary: e.target.value })}
                 />
                 <span className="hint">
-                  Shown under the name. {SUMMARY_LIMIT - draft.summary.length} characters left.
+                  Shown under the name. {Math.max(0, SUMMARY_LIMIT - draft.summary.length)}{" "}
+                  characters left.
                 </span>
               </div>
               <div className="fld">
                 <label htmlFor="product-description">Full description</label>
                 <textarea
                   id="product-description"
-                  className="in"
+                  {...field("description")}
+                  maxLength={5000}
                   value={draft.description}
                   onChange={(e) => edit({ description: e.target.value })}
                 />
+              </div>
+              <div className="g2">
+                {text("warranty", "Warranty", "Such as “12 months”. Shoppers see this.", 120)}
+                {text("code", "Product code", "Your own code. Shoppers never see it.", 60)}
+              </div>
+              <div className="g2">
+                {phone && (
+                  <div className="fld">
+                    <label htmlFor="product-tier">Phone range</label>
+                    <select
+                      id="product-tier"
+                      className="in"
+                      value={draft.tier}
+                      onChange={(e) => edit({ tier: e.target.value as ProductDraft["tier"] })}
+                    >
+                      <option value="">None</option>
+                      <option value="flagship">Flagship</option>
+                      <option value="mid_range">Mid-range</option>
+                    </select>
+                    <span className="hint">Lists it under that link in the shop menu.</span>
+                  </div>
+                )}
+                {text("tag", "Label on the photo", "Optional, such as “New”.", 40)}
               </div>
               <div className="row between">
                 <span>
@@ -268,21 +392,21 @@ function Editor({ initial }: { initial: Product }) {
 
           <section className="sec-a">
             <div>
-              <h2 className="h3">Colours and photos</h2>
+              <h2 className="h3">Colours</h2>
               <p className="sm mut" style={{ marginTop: 6 }}>
-                The first photo is the one shoppers see in the shop.
+                Shoppers see them in this order.
               </p>
             </div>
             <div>
-              <div className="chips wrap-chips" style={{ marginBottom: 16 }}>
-                {draft.colours.map((c, i) => (
+              <div className="chips wrap-chips">
+                {draft.colours.map((c) => (
                   <button
-                    key={`${c.name}${i}`}
+                    key={c.key}
                     type="button"
-                    className={i === picked ? "chip ln on" : "chip"}
+                    className={c === colour ? "chip ln on" : "chip"}
                     style={{ minHeight: 42 }}
-                    aria-pressed={i === picked}
-                    onClick={() => setPicked(i)}
+                    aria-pressed={c === colour}
+                    onClick={() => setPicked(c.key)}
                   >
                     <span className="mini-sw" style={{ background: c.swatch }} />
                     {c.name}
@@ -292,177 +416,179 @@ function Editor({ initial }: { initial: Product }) {
                   type="button"
                   className="chip"
                   style={{ minHeight: 42, color: "#1A1C74" }}
-                  onClick={() => setAddingColour(true)}
+                  onClick={() => setColourForm("add")}
                 >
                   <Icon name="plus" size={16} />
                   Colour
                 </button>
               </div>
               {colour ? (
-                <>
-                  <div className="phg">
-                    {[colour.image, ...(colour.moreImages ?? [])]
-                      .filter(Boolean)
-                      .map((image, i) => (
-                        <div key={image} style={{ background: colour.tile }}>
-                          <Pic src={image} alt={`${colour.name}, photo ${i + 1}`} />
-                          <button
-                            type="button"
-                            className="ib drop"
-                            aria-label={`Remove photo ${i + 1}`}
-                            onClick={() => {
-                              const left = [colour.image, ...(colour.moreImages ?? [])].filter(
-                                (x) => x && x !== image,
-                              );
-                              editColour({ image: left[0] ?? "", moreImages: left.slice(1) });
-                            }}
-                          >
-                            <Icon name="x" size={16} />
-                          </button>
-                        </div>
-                      ))}
-                    <PhotoButton
-                      multiple
-                      className="add2"
-                      onPick={(images) => {
-                        const all = [colour.image, ...(colour.moreImages ?? []), ...images].filter(
-                          Boolean,
-                        );
-                        editColour({ image: all[0], moreImages: all.slice(1) });
-                      }}
-                    >
-                      <Icon name="image" size={24} />
-                      Add photos
-                    </PhotoButton>
-                  </div>
-                  <div className="row between wr" style={{ marginTop: 10 }}>
-                    <p className="hint">JPG, PNG or WebP. Drop several at once.</p>
-                    <button
-                      type="button"
-                      className="link sm"
-                      style={{ minHeight: 32 }}
-                      onClick={() => {
-                        edit({ colours: draft.colours.filter((_, i) => i !== picked) });
-                        setPicked(0);
-                      }}
-                    >
-                      Remove {colour.name.toLowerCase()}
-                    </button>
-                  </div>
-                </>
+                <div className="row wr" style={{ marginTop: 10, gap: 20 }}>
+                  <button
+                    type="button"
+                    className="link sm"
+                    style={{ minHeight: 32 }}
+                    onClick={() => setColourForm("edit")}
+                  >
+                    Edit {colour.name}
+                  </button>
+                  <button
+                    type="button"
+                    className="link sm"
+                    style={{ minHeight: 32 }}
+                    onClick={() => edit({ colours: draft.colours.filter((c) => c !== colour) })}
+                  >
+                    Remove {colour.name}
+                  </button>
+                </div>
               ) : (
-                <p className="mut">Add a colour first, then its photos.</p>
+                <p className="mut" style={{ marginTop: 14 }}>
+                  Add at least one, even when the product comes in a single colour.
+                </p>
               )}
             </div>
           </section>
 
-          <section className="sec-a" id="price">
+          <section className="sec-a" id="price" style={{ scrollMarginTop: 90 }}>
             <div>
-              <h2 className="h3">Price and stock</h2>
+              <h2 className="h3">Price and availability</h2>
               <p className="sm mut" style={{ marginTop: 6 }}>
-                One row for each memory and storage size.
+                {phone
+                  ? "One row for each memory and storage version."
+                  : "One row for each version, such as 20W and 33W."}
               </p>
             </div>
             <div>
               <div className="ar size-row hdr">
-                <span>Size</span>
+                <span>{versionName}</span>
                 <span>Price</span>
-                <span>Units</span>
+                <span>Old price</span>
                 <span />
               </div>
-              {sizes.map((s) => (
-                <div className="ar size-row" key={s.key}>
+              {draft.sizes.map((s, i) => {
+                const wrong = ["label", "priceCents", "oldPriceCents"]
+                  .map((part) => problem(`sizes.${i}.${part}`))
+                  .filter(Boolean);
+                const money = (key: "price" | "oldPrice", path: string, label: string) => (
                   <input
-                    className="in"
-                    aria-label="Memory and storage"
-                    placeholder={sizes.length > 1 ? "4+64GB" : "One size"}
-                    value={s.label}
-                    onChange={(e) => editSize(s.key, { label: e.target.value })}
-                  />
-                  <input
-                    className={s.price || draft.priceOnRequest ? "in" : "in pin none"}
-                    aria-label="Price in dollars"
+                    {...field(
+                      `sizes.${i}.${path}`,
+                      key === "price" && !s.price && !draft.priceOnRequest ? "in pin none" : "in",
+                    )}
+                    aria-label={label}
                     placeholder={draft.priceOnRequest ? "On request" : "$"}
                     disabled={draft.priceOnRequest}
-                    value={draft.priceOnRequest ? "" : s.price}
-                    onChange={(e) => editSize(s.key, { price: cleanPrice(e.target.value) })}
+                    value={draft.priceOnRequest ? "" : s[key]}
+                    onChange={(e) => editSize(s.key, { [key]: cleanPrice(e.target.value) })}
                     inputMode="decimal"
                   />
-                  <input
-                    className="in"
-                    aria-label="Units in stock"
-                    placeholder="Units"
-                    value={s.units}
-                    onChange={(e) => editSize(s.key, { units: e.target.value.replace(/\D/g, "") })}
-                    inputMode="numeric"
-                  />
-                  {sizes.length > 1 ? (
-                    <button
-                      type="button"
-                      className="ib"
-                      style={{ width: 40 }}
-                      aria-label={`Remove ${s.label || "this size"}`}
-                      onClick={() => {
-                        setSizes(sizes.filter((x) => x.key !== s.key));
-                        setStatus("edited");
-                      }}
-                    >
-                      <Icon name="x" size={18} />
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                </div>
-              ))}
+                );
+                return (
+                  <div key={s.key}>
+                    <div className="ar size-row">
+                      <input
+                        {...field(`sizes.${i}.label`)}
+                        aria-label={versionName}
+                        placeholder={
+                          draft.sizes.length === 1 ? "Only one version" : phone ? "4+64GB" : "20W"
+                        }
+                        maxLength={60}
+                        value={s.label}
+                        onChange={(e) => editSize(s.key, { label: e.target.value })}
+                      />
+                      {money("price", "priceCents", "Price in dollars")}
+                      {money("oldPrice", "oldPriceCents", "Old price in dollars")}
+                      {draft.sizes.length > 1 ? (
+                        <button
+                          type="button"
+                          className="ib"
+                          style={{ width: 40 }}
+                          aria-label={`Remove ${s.label || "this version"}`}
+                          onClick={() => edit({ sizes: draft.sizes.filter((x) => x !== s) })}
+                        >
+                          <Icon name="x" size={18} />
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+                    </div>
+                    {wrong}
+                  </div>
+                );
+              })}
               <button
                 type="button"
                 className="btn sec2 s"
                 style={{ marginTop: 14 }}
-                onClick={() => {
-                  setSizes([
-                    ...sizes,
-                    {
-                      key: Math.max(0, ...sizes.map((s) => s.key)) + 1,
-                      label: "",
-                      price: "",
-                      units: "",
-                    },
-                  ]);
-                  setStatus("edited");
-                }}
+                onClick={() => edit({ sizes: [...draft.sizes, newSize()] })}
               >
                 <Icon name="plus" size={16} />
-                Add a size
+                Add a version
               </button>
-              <div className="g2" style={{ marginTop: 24, alignItems: "end" }}>
-                <div className="fld">
-                  <label htmlFor="product-stock">Stock label</label>
-                  <select
-                    id="product-stock"
-                    className="in"
-                    value={draft.stock}
-                    onChange={(e) => edit({ stock: e.target.value as Stock })}
-                  >
-                    {Object.entries(stockLabels).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  className={draft.priceOnRequest ? "tick on" : "tick"}
-                  role="checkbox"
-                  aria-checked={draft.priceOnRequest}
-                  onClick={() => edit({ priceOnRequest: !draft.priceOnRequest })}
-                >
-                  <span className="cb">
-                    <Icon name="check" size={14} strokeWidth={2.8} />
-                  </span>
-                  No public price, shoppers ask
-                </button>
+              <p className="hint" style={{ marginTop: 12 }}>
+                Fill in the old price only for an offer. Shoppers see it crossed out.
+              </p>
+              <div style={{ marginTop: 14 }}>
+                {tick("priceOnRequest", "No public price, shoppers ask")}
+                {tick("preOrder", "Pre-order: shoppers order before it arrives")}
               </div>
+
+              <div className="row between wr" style={{ marginTop: 24 }}>
+                <h3 className="b">What shoppers can order now</h3>
+                {draft.colours.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn sec2 s"
+                    onClick={() =>
+                      edit({
+                        colours: draft.colours.map((c) => ({
+                          ...c,
+                          off: someOn ? draft.sizes.map((s) => s.key) : [],
+                        })),
+                      })
+                    }
+                  >
+                    {someOn ? "Turn all off" : "Turn all on"}
+                  </button>
+                )}
+              </div>
+              {draft.colours.length === 0 && (
+                <p className="mut" style={{ marginTop: 8 }}>
+                  Add a colour first.
+                </p>
+              )}
+              {draft.colours.map((c) => (
+                <div className="ar switch-row" key={c.key}>
+                  <span className="row b sm" style={{ gap: 10, minWidth: 0 }}>
+                    <span className="mini-sw" style={{ background: c.swatch }} />
+                    {c.name}
+                  </span>
+                  <div className="switches">
+                    {draft.sizes.map((s) => {
+                      const on = !c.off.includes(s.key);
+                      const size =
+                        s.label.trim() || (draft.sizes.length > 1 ? "Unnamed version" : "");
+                      return (
+                        <label key={s.key} className="row sm" style={{ gap: 10 }}>
+                          <button
+                            type="button"
+                            className={on ? "tgl on" : "tgl"}
+                            role="switch"
+                            aria-checked={on}
+                            aria-label={`${c.name}${size && ` ${size}`} can be ordered`}
+                            onClick={() =>
+                              editColour(c.key, {
+                                off: on ? [...c.off, s.key] : c.off.filter((k) => k !== s.key),
+                              })
+                            }
+                          />
+                          {size || (on ? "On" : "Off")}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </section>
 
@@ -470,43 +596,64 @@ function Editor({ initial }: { initial: Product }) {
             <div>
               <h2 className="h3">Specifications</h2>
               <p className="sm mut" style={{ marginTop: 6 }}>
-                Empty ones stay out of the shop.
+                Empty ones stay out of the shop. Shoppers can sort by screen and battery.
               </p>
             </div>
             <div>
-              {draft.specs.map((s, i) => (
-                <div
-                  className="ar"
-                  key={s.label}
-                  style={{
-                    gridTemplateColumns: "minmax(0,1fr) minmax(0,1.4fr)",
-                    gap: 12,
-                    padding: "8px 0",
-                  }}
-                >
-                  <label className="b sm" htmlFor={`spec-${i}`}>
-                    {s.label}
-                  </label>
+              {draft.specs.map((s) => (
+                <div className="ar spec-row" key={s.key}>
+                  {s.custom ? (
+                    <input
+                      className="in"
+                      aria-label="Specification name"
+                      placeholder="Name, such as “Weight”"
+                      maxLength={60}
+                      value={s.label}
+                      onChange={(e) => editSpec(s.key, { label: e.target.value })}
+                    />
+                  ) : (
+                    <label className="b sm" htmlFor={`spec-${s.key}`}>
+                      {s.label}
+                    </label>
+                  )}
                   <input
-                    id={`spec-${i}`}
+                    id={`spec-${s.key}`}
                     className="in"
-                    placeholder="Add"
+                    aria-label={s.custom ? "Specification" : undefined}
+                    placeholder={examples[s.label] ?? "Add"}
+                    maxLength={300}
                     value={s.value}
-                    onChange={(e) =>
-                      edit({
-                        specs: draft.specs.map((x, j) =>
-                          j === i ? { ...x, value: e.target.value } : x,
-                        ),
-                      })
-                    }
+                    onChange={(e) => editSpec(s.key, { value: e.target.value })}
                   />
+                  <button
+                    type="button"
+                    className="ib"
+                    style={{ width: 40 }}
+                    aria-label={`Remove ${s.label || "this specification"}`}
+                    onClick={() => edit({ specs: draft.specs.filter((x) => x !== s) })}
+                  >
+                    <Icon name="x" size={18} />
+                  </button>
                 </div>
               ))}
+              <button
+                type="button"
+                className="btn sec2 s"
+                style={{ marginTop: 14 }}
+                onClick={() =>
+                  edit({
+                    specs: [...draft.specs, { key: newKey(), label: "", value: "", custom: true }],
+                  })
+                }
+              >
+                <Icon name="plus" size={16} />
+                Add a specification
+              </button>
             </div>
           </section>
         </div>
 
-        <aside>
+        <aside style={{ alignSelf: "stretch" }}>
           <div style={{ position: "sticky", top: 90 }}>
             <h2 className="h3" style={{ marginBottom: 14 }}>
               How shoppers see it
@@ -524,8 +671,8 @@ function Editor({ initial }: { initial: Product }) {
                   transition: "background .35s",
                 }}
               >
-                {colour?.image ? (
-                  <Pic src={colour.image} style={{ height: "100%", objectFit: "contain" }} />
+                {colour?.images[0] ? (
+                  <Pic src={colour.images[0]} style={{ height: "100%", objectFit: "contain" }} />
                 ) : (
                   <span className="mut">No photo yet</span>
                 )}
@@ -533,9 +680,13 @@ function Editor({ initial }: { initial: Product }) {
               <h3 style={{ fontSize: 18, margin: "16px 0 4px" }}>{draft.name || "Name"}</h3>
               <p className="sm mut">{draft.summary}</p>
               <p className="disp" style={{ fontSize: 18, marginTop: 12 }}>
-                {!current.priceOnRequest && current.sizes.every((s) => s.price === null)
-                  ? "No price yet"
-                  : productPrice(current)}
+                {priceText(priced)}
+                {lowest?.oldPriceCents && lowest.oldPriceCents > lowest.priceCents! && (
+                  <s className="mut" style={{ marginLeft: 10, fontSize: 15 }}>
+                    <span className="sr">Old price </span>
+                    {centsText(lowest.oldPriceCents)}
+                  </s>
+                )}
               </p>
             </div>
             <div className="abox" style={{ marginTop: 26 }}>
@@ -558,19 +709,31 @@ function Editor({ initial }: { initial: Product }) {
         </aside>
       </div>
 
-      {addingColour && (
+      {colourForm && (
         <ColourForm
-          taken={draft.colours.map((c) => c.name.toLowerCase())}
-          onClose={() => setAddingColour(false)}
-          onAdd={(c) => {
-            edit({ colours: [...draft.colours, c] });
-            setPicked(draft.colours.length);
-            setAddingColour(false);
+          initial={colourForm === "edit" ? colour : undefined}
+          others={draft.colours.filter((c) => colourForm === "add" || c !== colour)}
+          onClose={() => setColourForm("")}
+          onSave={(change) => {
+            if (colourForm === "edit" && colour) editColour(colour.key, change);
+            else {
+              const added = { key: newKey(), images: [], off: [], ...change };
+              edit({ colours: [...draft.colours, added] });
+              setPicked(added.key);
+            }
+            setColourForm("");
           }}
         />
       )}
-    </>
+    </div>
   );
+}
+
+/** "262a5c", "#262A5C" and "#fff" all work. Gives "#262A5C", or null when it isn't a hex code. */
+function toHex(value: string) {
+  const digits = value.trim().replace(/^#/, "").toUpperCase();
+  if (/^[\dA-F]{6}$/.test(digits)) return `#${digits}`;
+  return /^[\dA-F]{3}$/.test(digits) ? `#${digits.replace(/./g, "$&$&")}` : null;
 }
 
 /** A soft version of the colour, for the tile behind the photo. */
@@ -582,57 +745,85 @@ function tint(hex: string) {
 }
 
 function ColourForm({
-  taken,
-  onAdd,
+  initial,
+  others,
+  onSave,
   onClose,
 }: {
-  taken: string[];
-  onAdd: (colour: ProductColour) => void;
+  initial?: ColourDraft;
+  others: ColourDraft[];
+  onSave: (colour: Pick<ColourDraft, "name" | "swatch" | "tile">) => void;
   onClose: () => void;
 }) {
+  const [code, setCode] = useState(initial?.swatch ?? "#262A5C");
   const [problem, setProblem] = useState("");
+  const title = initial ? "Edit colour" : "Add a colour";
+  const hex = toHex(code);
+  const name =
+    initial && code === initial.swatch
+      ? initial.name
+      : hex &&
+        colourName(
+          hex,
+          others.map((c) => c.name),
+        );
+
+  function change(value: string) {
+    setCode(value);
+    setProblem("");
+  }
+
   return (
-    <Overlay label="Add a colour" className="dlg" onClose={onClose}>
+    <Overlay label={title} className="dlg" onClose={onClose}>
       <form
         className="stack"
         style={{ gap: 18 }}
         onSubmit={(e) => {
           e.preventDefault();
-          const data = new FormData(e.currentTarget);
-          const name = String(data.get("name")).trim();
-          const swatch = String(data.get("swatch"));
-          if (!name) return setProblem("Add a name.");
-          if (taken.includes(name.toLowerCase()))
+          if (initial && code === initial.swatch) return onClose();
+          if (!hex || !name) return setProblem("Enter a hex code, such as #262A5C.");
+          if (others.some((c) => toHex(c.swatch) === hex))
             return setProblem("This product already has that colour.");
-          onAdd({ name, swatch, tile: tint(swatch), image: "" });
+          onSave({ name, swatch: hex, tile: tint(hex) });
         }}
       >
-        <h2 className="h2">Add a colour</h2>
+        <h2 className="h2">{title}</h2>
         <div className="fld">
-          <label htmlFor="colour-name">Name</label>
-          <input
-            id="colour-name"
-            name="name"
-            className={problem ? "in err" : "in"}
-            placeholder="Navy"
-            onChange={() => setProblem("")}
-          />
-          {problem && <span className="hint e">{problem}</span>}
-        </div>
-        <div className="fld">
-          <label htmlFor="colour-swatch">Shade</label>
-          <input
-            id="colour-swatch"
-            name="swatch"
-            type="color"
-            defaultValue="#262A5C"
-            className="in"
-            style={{ padding: 6 }}
-          />
+          <label htmlFor="colour-code">Hex code</label>
+          <div className="row" style={{ gap: 10 }}>
+            <input
+              type="color"
+              aria-label="Pick a colour"
+              value={(hex ?? "#888888").toLowerCase()}
+              onChange={(e) => change(e.target.value.toUpperCase())}
+              className="in"
+              style={{ padding: 6, width: 64, flex: "none" }}
+            />
+            <input
+              id="colour-code"
+              className={problem ? "in err" : "in"}
+              aria-invalid={Boolean(problem)}
+              aria-describedby={problem ? "colour-problem" : "colour-hint"}
+              placeholder="#262A5C"
+              autoComplete="off"
+              spellCheck={false}
+              value={code}
+              onChange={(e) => change(e.target.value)}
+            />
+          </div>
+          {problem ? (
+            <span className="hint e" id="colour-problem" role="alert">
+              {problem}
+            </span>
+          ) : (
+            <span className="hint" id="colour-hint">
+              {name ? `Shoppers will see “${name}”.` : "Pick a colour, or type its code."}
+            </span>
+          )}
         </div>
         <div className="row wr">
           <button type="submit" className="btn pri">
-            Add colour
+            {initial ? "Save colour" : "Add colour"}
           </button>
           <button type="button" className="btn" onClick={onClose}>
             Cancel

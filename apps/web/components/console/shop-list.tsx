@@ -6,13 +6,10 @@ import { toast } from "sonner";
 import { Icon, type IconName } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
 import { Pic } from "@/components/fx/pic";
-import { apiClient, ApiError } from "@/lib/api-client";
+import { apiClient } from "@/lib/api-client";
 import { plural } from "@/lib/format";
 import { MoreNav } from "./console-nav";
-
-/** The API explains what it refuses. When it breaks or can't be reached, its message helps nobody. */
-const messageOf = (err: unknown, fallback: string) =>
-  err instanceof ApiError && err.status < 500 ? err.message : fallback;
+import { messageOf } from "./message-of";
 
 /** The Categories and Brands pages: a list that can be added to, renamed, reordered and trimmed. */
 export function ShopList({

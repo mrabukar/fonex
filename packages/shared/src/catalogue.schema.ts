@@ -49,9 +49,9 @@ export function whyNotShowable(product: {
   sizes: { priceCents: number | null }[];
 }): string | null {
   if (product.colours.length === 0) return "Add at least one colour before showing this product";
-  if (product.sizes.length === 0) return "Add at least one size before showing this product";
+  if (product.sizes.length === 0) return "Add at least one version before showing this product";
   if (!product.priceOnRequest && product.sizes.some((s) => s.priceCents === null))
-    return "Add a price to every size, or mark the product as price on request";
+    return "Add a price to every version, or mark the product as price on request";
   return null;
 }
 
@@ -99,18 +99,18 @@ export const catalogueProductSchema = z
     if (colour !== -1) fail("This colour is listed twice", ["colours", colour, "name"]);
 
     const size = repeated(product.sizes.map((s) => s.label));
-    if (size !== -1) fail("This size is listed twice", ["sizes", size, "label"]);
+    if (size !== -1) fail("This version is listed twice", ["sizes", size, "label"]);
 
     if (product.sizes.length > 1)
       product.sizes.forEach((s, i) => {
-        if (!s.label) fail("Name every size when there is more than one", ["sizes", i, "label"]);
+        if (!s.label) fail("Name every version when there is more than one", ["sizes", i, "label"]);
       });
 
     product.unavailable?.forEach((pair, i) => {
       const known =
         product.colours.some((c) => c.name === pair.colour) &&
         product.sizes.some((s) => s.label === pair.size);
-      if (!known) fail("This colour and size isn't on the product", ["unavailable", i]);
+      if (!known) fail("This colour and version isn't on the product", ["unavailable", i]);
     });
 
     const problem = product.visible ? whyNotShowable(product) : null;
@@ -125,6 +125,16 @@ export const productAvailabilitySchema = z.object({
   variantIds: z.array(z.string().min(1)).min(1).optional(),
 });
 
+export const productCategorySchema = z.object({
+  categoryId: z.string().min(1, "Category is required"),
+});
+
+export const productPriceSchema = z.object({
+  sizeId: z.string().min(1),
+  /** null takes the price away. */
+  priceCents: cents.nullable(),
+});
+
 export const adminProductsQuerySchema = paginationQuerySchema.extend({
   categoryId: z.string().trim().optional(),
   brandId: z.string().trim().optional(),
@@ -136,6 +146,7 @@ export const adminProductsQuerySchema = paginationQuerySchema.extend({
 
 export type CatalogueProductInput = z.infer<typeof catalogueProductSchema>;
 export type ProductAvailabilityInput = z.infer<typeof productAvailabilitySchema>;
+export type ProductPriceInput = z.infer<typeof productPriceSchema>;
 export type AdminProductsQuery = z.infer<typeof adminProductsQuerySchema>;
 export type ProductSpec = { label: string; value: string };
 export type ShopStock = "in_stock" | "pre_order" | "out_of_stock";

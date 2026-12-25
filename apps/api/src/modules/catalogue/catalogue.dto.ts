@@ -3,6 +3,8 @@ import {
   adminProductsQuerySchema,
   catalogueProductSchema,
   productAvailabilitySchema,
+  productCategorySchema,
+  productPriceSchema,
   productVisibilitySchema,
   shopListItemSchema,
   shopListOrderSchema,
@@ -18,5 +20,7 @@ export class ProductVisibilityDto extends createZodDto(
 export class ProductAvailabilityDto extends createZodDto(
   productAvailabilitySchema,
 ) {}
+export class ProductCategoryDto extends createZodDto(productCategorySchema) {}
+export class ProductPriceDto extends createZodDto(productPriceSchema) {}
 export class ShopListItemDto extends createZodDto(shopListItemSchema) {}
 export class ShopListOrderDto extends createZodDto(shopListOrderSchema) {}

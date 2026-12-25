@@ -2234,6 +2234,12 @@
 .pcg {
   grid-template-columns: 24px minmax(0, 1.7fr) 92px 132px 148px 58px 40px;
 }
+@media (min-width: 1024px) and (max-width: 1400px) {
+  .pcg {
+    grid-template-columns: 24px minmax(0, 1fr) 64px 116px 112px 58px 40px;
+    gap: 14px;
+  }
+}
 .fx .nm {
   font-weight: 700;
   font-size: 15px;
@@ -3253,6 +3259,31 @@ a.partner:hover {
 .fx .size-row .pin {
   width: 100%;
 }
+/* Beside the preview, smaller laptops have no room for headings next to the fields. */
+@media (max-width: 1400px) {
+  .acol .sec-a {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+.ar.switch-row {
+  grid-template-columns: 130px minmax(0, 1fr);
+  align-items: start;
+}
+.switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.switches > label {
+  min-height: 26px;
+  cursor: pointer;
+}
+.ar.spec-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 40px;
+  gap: 12px;
+  padding: 8px 0;
+}
 .ar.list-row {
   grid-template-columns: 52px minmax(0, 1fr) auto auto;
   gap: 14px;
@@ -3295,6 +3326,10 @@ a.partner:hover {
   }
   .fx .pin-link {
     width: 100%;
+  }
+  .ar.switch-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
   }
   .ar.list-row:not(.editing) {
     grid-template-columns: 52px minmax(0, 1fr) auto;

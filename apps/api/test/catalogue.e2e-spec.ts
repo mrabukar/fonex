@@ -90,6 +90,12 @@ describe('Products', () => {
         await who
           .patch(`${ADMIN}/${id}/availability`, { available: false })
           .expect(status);
+        await who
+          .patch(`${ADMIN}/${id}/category`, { categoryId })
+          .expect(status);
+        await who
+          .patch(`${ADMIN}/${id}/price`, { sizeId: 'x', priceCents: 1 })
+          .expect(status);
         await who.delete(`${ADMIN}/${id}`).expect(status);
       }
       expect(await prisma.product.count()).toBe(1);
@@ -275,6 +281,39 @@ describe('Products', () => {
       await admin()
         .post(ADMIN, phone({ colours: [] }))
         .expect(400);
+    });
+  });
+
+  describe('quick changes from the list', () => {
+    it('changes the category and refuses one that is gone', async () => {
+      const p = await create();
+      const audio = await prisma.category.create({
+        data: { name: 'Audio', slug: 'audio' },
+      });
+      const url = `${ADMIN}/${p.id}/category`;
+      const res = await admin()
+        .patch(url, { categoryId: audio.id })
+        .expect(200);
+      expect((res.body as AdminProduct).category.name).toBe('Audio');
+      await admin().patch(url, { categoryId: 'missing' }).expect(400);
+    });
+
+    it('changes a price without breaking the price rules', async () => {
+      const p = await create();
+      const [offer, plain] = p.sizes;
+      const url = `${ADMIN}/${p.id}/price`;
+      const set = (sizeId: string, priceCents: number | null) =>
+        admin().patch(url, { sizeId, priceCents });
+      const res = await set(plain.id, 14950).expect(200);
+      expect((res.body as AdminProduct).sizes[1].priceCents).toBe(14950);
+      await set(offer.id, 13900).expect(400);
+      await set(plain.id, null).expect(400);
+      await set(plain.id, 0).expect(400);
+      await set('missing', 100).expect(400);
+      await admin()
+        .patch(`${ADMIN}/${p.id}/visibility`, { visible: false })
+        .expect(200);
+      await set(plain.id, null).expect(200);
     });
   });
 

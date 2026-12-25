@@ -100,5 +100,7 @@ export const apiClient = {
       method: "PATCH",
       body: data !== undefined ? JSON.stringify(data) : undefined,
     }),
+  put: <T>(path: string, data: unknown) =>
+    request<T>(path, { method: "PUT", body: JSON.stringify(data) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 };

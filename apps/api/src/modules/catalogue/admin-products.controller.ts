@@ -14,6 +14,8 @@ import {
   AdminProductsQueryDto,
   CatalogueProductDto,
   ProductAvailabilityDto,
+  ProductCategoryDto,
+  ProductPriceDto,
   ProductVisibilityDto,
 } from './catalogue.dto';
 import { CatalogueService } from './catalogue.service';
@@ -55,6 +57,16 @@ export class AdminProductsController {
     @Body() body: ProductAvailabilityDto,
   ) {
     return this.catalogue.setAvailability(id, body);
+  }
+
+  @Patch(':id/category')
+  setCategory(@Param('id') id: string, @Body() body: ProductCategoryDto) {
+    return this.catalogue.setCategory(id, body.categoryId);
+  }
+
+  @Patch(':id/price')
+  setPrice(@Param('id') id: string, @Body() body: ProductPriceDto) {
+    return this.catalogue.setPrice(id, body);
   }
 
   @Delete(':id')

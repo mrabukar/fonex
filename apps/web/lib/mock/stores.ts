@@ -63,24 +63,6 @@ export function canBuy(product: Product) {
   return lowestPrice(product) !== null && product.stock !== "out_of_stock";
 }
 
-export function updateProduct(id: string, change: Partial<Product>) {
-  products.set((all) => all.map((p) => (p.id === id ? { ...p, ...change } : p)));
-}
-
-export function saveProduct(product: Product) {
-  products.set((all) =>
-    all.some((p) => p.id === product.id)
-      ? all.map((p) => (p.id === product.id ? product : p))
-      : [product, ...all],
-  );
-}
-
-export function deleteProduct(id: string) {
-  products.set((all) => all.filter((p) => p.id !== id));
-  cart.set((lines) => lines.filter((l) => l.productId !== id));
-  wishlist.set((ids) => ids.filter((x) => x !== id));
-}
-
 export function slugify(text: string) {
   return text
     .toLowerCase()

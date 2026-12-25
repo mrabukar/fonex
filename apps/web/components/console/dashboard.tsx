@@ -190,7 +190,7 @@ export function Dashboard() {
                 </Todo>
               )}
               {low.slice(0, 3).map((p) => (
-                <Todo key={p.id} href="/admin/products?filter=low" action="Check stock">
+                <Todo key={p.id} href="/admin/products?filter=out" action="Check stock">
                   <b>{p.name}</b> {p.stock === "limited" ? "is running low" : "is out of stock"}
                 </Todo>
               ))}

@@ -1,59 +1,141 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import type { AdminProduct, ShopListItem } from "@fonex/shared";
+import { toast } from "sonner";
 import { Icon } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
 import { Pic } from "@/components/fx/pic";
 import { useDismiss } from "@/components/fx/use-dismiss";
-import { downloadCsv } from "@/lib/download-csv";
-import { plural, price } from "@/lib/format";
+import { apiClient, fetchAllPages } from "@/lib/api-client";
 import {
-  deleteProduct,
-  lowestPrice,
-  updateProduct,
-  useCategories,
-  useProducts,
-} from "@/lib/mock/stores";
-import { stockLabels, type Product, type Stock } from "@/lib/mock/types";
+  centsText,
+  cheapest,
+  cleanPrice,
+  priceText,
+  stockText,
+  switchesText,
+  toCents,
+  toDollars,
+} from "@/lib/catalogue";
+import { downloadCsv } from "@/lib/download-csv";
+import { plural } from "@/lib/format";
+import { messageOf } from "./message-of";
 import { SearchBox } from "./search-box";
 import { Tabs } from "./tabs";
+
+const PATH = "/api/admin/products";
 
 const filters = {
   all: { label: "All", test: () => true },
   no_price: {
     label: "No price",
-    test: (p: Product) => !p.priceOnRequest && lowestPrice(p) === null,
+    test: (p: AdminProduct) => !p.priceOnRequest && !cheapest(p),
   },
-  low: {
-    label: "Low or out",
-    test: (p: Product) => p.stock === "limited" || p.stock === "out_of_stock",
-  },
-  hidden: { label: "Hidden", test: (p: Product) => !p.visible },
+  out: { label: "Out of stock", test: (p: AdminProduct) => p.stock === "out_of_stock" },
+  hidden: { label: "Hidden", test: (p: AdminProduct) => !p.visible },
 };
 
 type Filter = keyof typeof filters;
 
+/** What the row shows while the change is being saved, and the request that saves it. */
+type Change = (
+  product: AdminProduct,
+  shown: Partial<AdminProduct>,
+  path: string,
+  body: object,
+) => Promise<boolean>;
+
 export function Products() {
   const asked = useSearchParams().get("filter") as Filter;
-  const products = useProducts();
-  const categories = useCategories();
+  const [products, setProducts] = useState<AdminProduct[] | null>(null);
+  const [categories, setCategories] = useState<ShopListItem[]>([]);
+  const [failed, setFailed] = useState("");
   const [tab, setTab] = useState<Filter>(asked in filters ? asked : "all");
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
-  const [removing, setRemoving] = useState<Product | null>(null);
+  const [removing, setRemoving] = useState<AdminProduct | null>(null);
+  const [busy, setBusy] = useState(false);
   // A product being priced stays in view until the typing is done, even under "No price".
   const [typing, setTyping] = useState("");
 
-  const name = (id: string) => categories.find((c) => c.id === id)?.name ?? "No category";
+  const load = useCallback(async () => {
+    try {
+      const [all, lists] = await Promise.all([
+        fetchAllPages<AdminProduct>(PATH, {}),
+        apiClient.get<ShopListItem[]>("/api/admin/categories"),
+      ]);
+      setProducts(all);
+      setCategories(lists);
+      setFailed("");
+    } catch (err) {
+      setFailed(
+        messageOf(err, "The products didn’t load. Check your connection and try again."),
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    // State is only set after the request comes back.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  const replace = (next: AdminProduct) =>
+    setProducts((all) => all?.map((p) => (p.id === next.id ? next : p)) ?? null);
+
+  /** Shows the change at once, then the saved product. Puts the old one back if saving fails. */
+  const change: Change = async (product, shown, path, body) => {
+    replace({ ...product, ...shown });
+    try {
+      replace(await apiClient.patch<AdminProduct>(`${PATH}/${product.id}/${path}`, body));
+      return true;
+    } catch (err) {
+      replace(product);
+      toast.error(messageOf(err, `${product.name} wasn’t changed. Try again.`));
+      return false;
+    }
+  };
+  const show = (p: AdminProduct, visible: boolean) =>
+    change(p, { visible }, "visibility", { visible });
+
   const text = q.trim().toLowerCase();
-  const shown = products.filter(
+  const all = products ?? [];
+  const shown = all.filter(
     (p) =>
       (filters[tab].test(p) || p.id === typing) &&
-      `${p.name} ${name(p.categoryId)}`.toLowerCase().includes(text),
+      `${p.name} ${p.code ?? ""} ${p.brand?.name ?? ""} ${p.category.name}`
+        .toLowerCase()
+        .includes(text),
   );
-  const selected = products.filter((p) => picked.includes(p.id));
+  const selected = all.filter((p) => picked.includes(p.id));
+
+  async function changeSelected(one: (p: AdminProduct) => Promise<boolean>) {
+    if (busy) return;
+    setBusy(true);
+    const failedIds: string[] = [];
+    for (const p of selected) if (!(await one(p))) failedIds.push(p.id);
+    setPicked(failedIds);
+    setBusy(false);
+  }
+
+  async function remove(product: AdminProduct) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await apiClient.delete(`${PATH}/${product.id}`);
+      setProducts(all.filter((p) => p.id !== product.id));
+      setPicked(picked.filter((id) => id !== product.id));
+      toast.success(`${product.name} deleted`);
+    } catch (err) {
+      toast.error(messageOf(err, `${product.name} wasn’t deleted. Try again.`));
+    } finally {
+      setBusy(false);
+      setRemoving(null);
+    }
+  }
 
   return (
     <>
@@ -69,52 +151,82 @@ export function Products() {
           </Link>
         </div>
       </div>
-      <Tabs
-        label="Filter products"
-        value={tab}
-        onChange={setTab}
-        tabs={(Object.keys(filters) as Filter[]).map((f) => ({
-          value: f,
-          label: filters[f].label,
-          count: products.filter(filters[f].test).length,
-        }))}
-      />
-      <div className="ar pcg hdr">
-        <span />
-        <span>Product</span>
-        <span className="co">Colours</span>
-        <span>Price</span>
-        <span>Stock</span>
-        <span>In shop</span>
-        <span />
-      </div>
-      {shown.map((p) => (
-        <Row
-          key={p.id}
-          product={p}
-          category={name(p.categoryId)}
-          selected={picked.includes(p.id)}
-          onSelect={() =>
-            setPicked(picked.includes(p.id) ? picked.filter((x) => x !== p.id) : [...picked, p.id])
-          }
-          onTyping={(on) => setTyping(on ? p.id : "")}
-          onDelete={() => setRemoving(p)}
-        />
-      ))}
-      <p className="sm mut" style={{ paddingTop: 16 }}>
-        {plural(shown.length, "product")}
-      </p>
+
+      {failed && (
+        <div className="row wr" role="alert" style={{ marginBottom: 20 }}>
+          <p className="hint e">{failed}</p>
+          <button type="button" className="btn sec2 s" onClick={() => void load()}>
+            Try again
+          </button>
+        </div>
+      )}
+      {!products && !failed && (
+        <p className="mut" role="status">
+          Loading products…
+        </p>
+      )}
+
+      {products && (
+        <>
+          <Tabs
+            label="Filter products"
+            value={tab}
+            onChange={setTab}
+            tabs={(Object.keys(filters) as Filter[]).map((f) => ({
+              value: f,
+              label: filters[f].label,
+              count: products.filter(filters[f].test).length,
+            }))}
+          />
+          {shown.length > 0 && (
+            <div className="ar pcg hdr">
+              <span />
+              <span>Product</span>
+              <span className="co">Colours</span>
+              <span>Price</span>
+              <span>Availability</span>
+              <span>In shop</span>
+              <span />
+            </div>
+          )}
+          {shown.map((p) => (
+            <Row
+              key={p.id}
+              product={p}
+              selected={picked.includes(p.id)}
+              onSelect={() =>
+                setPicked(
+                  picked.includes(p.id) ? picked.filter((x) => x !== p.id) : [...picked, p.id],
+                )
+              }
+              onTyping={(on) => setTyping(on ? p.id : "")}
+              change={change}
+              onDelete={() => setRemoving(p)}
+            />
+          ))}
+          <p className="sm mut" style={{ paddingTop: 16 }}>
+            {products.length === 0
+              ? "No products yet. Add the first one."
+              : shown.length === 0
+                ? "No product matches."
+                : plural(shown.length, "product")}
+          </p>
+        </>
+      )}
 
       {selected.length > 0 && (
         <div className="bulk" role="status">
-          <b style={{ flex: 1, whiteSpace: "nowrap" }}>{selected.length} selected</b>
+          <b style={{ flex: 1, whiteSpace: "nowrap" }}>
+            {busy ? "Saving…" : `${selected.length} selected`}
+          </b>
           <select
             className="in"
             aria-label="Change category"
             value=""
+            disabled={busy}
             onChange={(e) => {
-              selected.forEach((p) => updateProduct(p.id, { categoryId: e.target.value }));
-              setPicked([]);
+              const categoryId = e.target.value;
+              void changeSelected((p) => change(p, {}, "category", { categoryId }));
             }}
           >
             <option value="" disabled>
@@ -129,10 +241,10 @@ export function Products() {
           <button
             type="button"
             className="btn s"
+            disabled={busy}
             onClick={() => {
               const visible = selected.every((p) => !p.visible);
-              selected.forEach((p) => updateProduct(p.id, { visible }));
-              setPicked([]);
+              void changeSelected((p) => show(p, visible));
             }}
           >
             {selected.every((p) => !p.visible) ? "Show in shop" : "Hide from shop"}
@@ -142,12 +254,14 @@ export function Products() {
             className="btn s"
             onClick={() =>
               downloadCsv("fonex-products", [
-                ["Product", "Category", "Price", "Stock", "In shop"],
+                ["Product", "Code", "Brand", "Category", "Price", "Availability", "In shop"],
                 ...selected.map((p) => [
                   p.name,
-                  name(p.categoryId),
-                  p.priceOnRequest ? "On request" : (lowestPrice(p) ?? ""),
-                  stockLabels[p.stock],
+                  p.code ?? "",
+                  p.brand?.name ?? "",
+                  p.category.name,
+                  priceText(p),
+                  `${stockText[p.stock]} (${switchesText(p)})`,
                   p.visible ? "Yes" : "No",
                 ]),
               ])
@@ -170,7 +284,7 @@ export function Products() {
         <Overlay label="Delete product" className="dlg" onClose={() => setRemoving(null)}>
           <h2 className="h2">Delete {removing.name}?</h2>
           <p className="mut" style={{ margin: "12px 0 22px" }}>
-            Its photos go too, and this can’t be undone.
+            Its colours, versions and prices go too, and this can’t be undone.
             {removing.visible && " To take it off the shop for now, hide it instead."}
           </p>
           <div className="row wr">
@@ -178,8 +292,9 @@ export function Products() {
               <button
                 type="button"
                 className="btn pri"
+                disabled={busy}
                 onClick={() => {
-                  updateProduct(removing.id, { visible: false });
+                  void show(removing, false);
                   setRemoving(null);
                 }}
               >
@@ -190,13 +305,10 @@ export function Products() {
               type="button"
               className="btn sec2"
               style={{ color: "#B3261E" }}
-              onClick={() => {
-                deleteProduct(removing.id);
-                setPicked(picked.filter((x) => x !== removing.id));
-                setRemoving(null);
-              }}
+              disabled={busy}
+              onClick={() => void remove(removing)}
             >
-              Delete
+              {busy ? "Deleting…" : "Delete"}
             </button>
             <button type="button" className="btn" onClick={() => setRemoving(null)}>
               Cancel
@@ -210,22 +322,27 @@ export function Products() {
 
 function Row({
   product: p,
-  category,
   selected,
   onSelect,
   onTyping,
+  change,
   onDelete,
 }: {
-  product: Product;
-  category: string;
+  product: AdminProduct;
   selected: boolean;
   onSelect: () => void;
   onTyping: (on: boolean) => void;
+  change: Change;
   onDelete: () => void;
 }) {
   const [menu, setMenu] = useState(false);
   const ref = useDismiss<HTMLDivElement>(menu, () => setMenu(false));
-  const cost = lowestPrice(p);
+  const best = cheapest(p);
+  const page = `/admin/products/${p.id}`;
+  const photo = p.colours.find((c) => c.images.length) ?? p.colours[0];
+  const anyOn = p.variants.some((v) => v.available);
+  const toggleVisible = () =>
+    void change(p, { visible: !p.visible }, "visibility", { visible: !p.visible });
 
   return (
     <div className="ar pcg">
@@ -242,50 +359,40 @@ function Row({
         </span>
       </button>
       <div className="row" style={{ gap: 14, minWidth: 0 }}>
-        <span className="t" style={{ background: p.colours[0]?.tile ?? "#F4F6FB" }}>
-          {p.colours[0]?.image && <Pic src={p.colours[0].image} />}
+        <span className="t" style={{ background: photo?.tile ?? "#F4F6FB" }}>
+          {photo?.images[0] ? <Pic src={photo.images[0]} /> : <Icon name="box" size={22} />}
         </span>
         <div style={{ minWidth: 0 }}>
-          <Link href={`/admin/products/${p.id}`} className="nm">
+          <Link href={page} className="nm">
             {p.name}
           </Link>
-          <p className="sm mut">{category}</p>
+          <p className="sm mut">{p.category.name}</p>
         </div>
       </div>
       <span className="row co" style={{ gap: 5 }}>
         {p.colours.map((c) => (
-          <span key={c.name} title={c.name} className="mini-sw" style={{ background: c.swatch }} />
+          <span key={c.id} title={c.name} className="mini-sw" style={{ background: c.swatch }} />
         ))}
       </span>
       <div className="pr2">
         {p.priceOnRequest ? (
           <span className="mut">On request</span>
-        ) : p.sizes.length > 1 ? (
-          <Link
-            href={`/admin/products/${p.id}#price`}
-            className="pin-link"
-            aria-label={`Prices of ${p.name}`}
-          >
-            {cost === null ? "Add prices" : `From ${price(cost)}`}
-          </Link>
+        ) : p.sizes.length === 1 ? (
+          <PriceInput product={p} onTyping={onTyping} change={change} />
         ) : (
-          <PriceInput product={p} onTyping={onTyping} />
+          <Link href={`${page}#price`} className="pin-link" aria-label={`Prices of ${p.name}`}>
+            {best ? `From ${centsText(best.priceCents!)}` : "Add prices"}
+          </Link>
         )}
       </div>
       <div className="sk">
-        <select
-          className="in"
-          style={{ minHeight: 40, padding: "0 8px", fontWeight: 600 }}
-          aria-label={`Stock of ${p.name}`}
-          value={p.stock}
-          onChange={(e) => updateProduct(p.id, { stock: e.target.value as Stock })}
+        <Link
+          href={`${page}#price`}
+          className="pin-link"
+          aria-label={`${p.name}: ${switchesText(p)}. Change what can be ordered`}
         >
-          {Object.entries(stockLabels).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+          {switchesText(p)}
+        </Link>
       </div>
       <button
         type="button"
@@ -293,7 +400,7 @@ function Row({
         role="switch"
         aria-checked={p.visible}
         aria-label={`Show ${p.name} in the shop`}
-        onClick={() => updateProduct(p.id, { visible: !p.visible })}
+        onClick={toggleVisible}
       />
       <div className="mo" style={{ position: "relative" }} ref={ref}>
         <button
@@ -308,23 +415,37 @@ function Row({
         </button>
         {menu && (
           <div className="pop">
-            <Link href={`/admin/products/${p.id}`}>
+            <Link href={page}>
               <Icon name="edit" size={18} />
               Edit
             </Link>
-            {p.visible ? (
-              <Link href={`/products/${p.id}`}>
-                <Icon name="ext" size={18} />
-                View in shop
-              </Link>
-            ) : null}
             <button
               type="button"
-              onClick={() => (updateProduct(p.id, { visible: !p.visible }), setMenu(false))}
+              onClick={() => {
+                setMenu(false);
+                toggleVisible();
+              }}
             >
               <Icon name="eye" size={18} />
               {p.visible ? "Hide from shop" : "Show in shop"}
             </button>
+            {p.variants.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(false);
+                  void change(
+                    p,
+                    { variants: p.variants.map((v) => ({ ...v, available: !anyOn })) },
+                    "availability",
+                    { available: !anyOn },
+                  );
+                }}
+              >
+                <Icon name="bag" size={18} />
+                {anyOn ? "Turn all off" : "Turn all on"}
+              </button>
+            )}
             <button
               type="button"
               style={{ color: "#B3261E" }}
@@ -343,21 +464,30 @@ function Row({
   );
 }
 
-/** Keeps digits and one dot, so a price can be typed freely. */
-export function cleanPrice(value: string) {
-  const [whole, ...rest] = value.replace(/[^\d.]/g, "").split(".");
-  return rest.length ? `${whole}.${rest.join("").slice(0, 2)}` : whole;
-}
-
-export function toPrice(value: string) {
-  const amount = parseFloat(value);
-  return amount > 0 ? amount : null;
-}
-
-function PriceInput({ product, onTyping }: { product: Product; onTyping: (on: boolean) => void }) {
+/** For products with one size. Saves when the typing is done. */
+function PriceInput({
+  product,
+  onTyping,
+  change,
+}: {
+  product: AdminProduct;
+  onTyping: (on: boolean) => void;
+  change: Change;
+}) {
   const size = product.sizes[0];
   const [draft, setDraft] = useState<string | null>(null);
-  const value = draft ?? (size?.price ? String(size.price) : "");
+  const value = draft ?? toDollars(size.priceCents);
+
+  function save() {
+    onTyping(false);
+    setDraft(null);
+    const priceCents = toCents(value);
+    if (priceCents === size.priceCents) return;
+    void change(product, { sizes: [{ ...size, priceCents }] }, "price", {
+      sizeId: size.id,
+      priceCents,
+    });
+  }
 
   return (
     <span className="money">
@@ -368,18 +498,11 @@ function PriceInput({ product, onTyping }: { product: Product; onTyping: (on: bo
         aria-label={`Price of ${product.name} in dollars`}
         placeholder="Add price"
         onFocus={() => onTyping(true)}
-        onChange={(e) => {
-          const next = cleanPrice(e.target.value);
-          setDraft(next);
-          updateProduct(product.id, {
-            sizes: [{ ...(size ?? { label: "", units: null }), price: toPrice(next) }],
-          });
+        onChange={(e) => setDraft(cleanPrice(e.target.value))}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
         }}
-        onBlur={() => {
-          setDraft(null);
-          onTyping(false);
-        }}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       />
     </span>
   );

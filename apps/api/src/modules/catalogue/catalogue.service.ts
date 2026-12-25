@@ -11,6 +11,7 @@ import {
   type AdminProductsQuery,
   type CatalogueProductInput,
   type ProductAvailabilityInput,
+  type ProductPriceInput,
 } from '@fonex/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -152,6 +153,44 @@ export class CatalogueService {
         throw new BadRequestException(
           'Some of these options are no longer on the product',
         );
+      return id;
+    });
+  }
+
+  setCategory(id: string, categoryId: string) {
+    return this.save(async (tx) => {
+      await tx.product.update({ where: { id }, data: { categoryId } });
+      return id;
+    });
+  }
+
+  setPrice(id: string, { sizeId, priceCents }: ProductPriceInput) {
+    return this.save(async (tx) => {
+      await tx.product.update({
+        where: { id },
+        data: { updatedAt: new Date() },
+      });
+      const row = await this.load(tx, id);
+      const size = row.sizes.find((s) => s.id === sizeId);
+      if (!size)
+        throw new BadRequestException(
+          'This version is no longer on the product. Reload the page.',
+        );
+      if (
+        size.oldPriceCents !== null &&
+        (priceCents === null || priceCents >= size.oldPriceCents)
+      )
+        throw new BadRequestException(
+          'This product has an old price that must stay higher. Open it to change both.',
+        );
+      if (row.visible && !row.priceOnRequest && priceCents === null)
+        throw new BadRequestException(
+          'Shoppers can see this product, so it needs a price. Hide it first.',
+        );
+      await tx.productSize.update({
+        where: { id: sizeId },
+        data: { priceCents },
+      });
       return id;
     });
   }
