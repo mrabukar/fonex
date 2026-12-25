@@ -52,6 +52,8 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
+    // Admins are created with `seed:admin` or by another admin, never by public sign-up.
+    disableSignUp: true,
     sendResetPassword: async ({ user, url }) => {
       await sendPasswordResetEmail(user.email, url);
     },
@@ -59,7 +61,7 @@ export const auth = betterAuth({
   },
   plugins: [
     admin({
-      defaultRole: 'admin',
+      defaultRole: 'user',
     }),
   ],
 });
