@@ -37,6 +37,26 @@ export function hoursText(branch: Pick<AdminBranch, "openDays" | "opensAt" | "cl
   return `${days}, ${clock(opensAt)} to ${clock(closesAt)}`;
 }
 
+/** "Open now, until 9 pm" or "Closed now, opens Saturday at 8 am". Hours are Mogadishu time. */
+export function openText(
+  { openDays, opensAt, closesAt }: Pick<AdminBranch, "openDays" | "opensAt" | "closesAt">,
+  now: Date,
+) {
+  if (!openDays.length || !opensAt || !closesAt) return null;
+  // Somalia is three hours ahead of UTC all year.
+  const there = new Date(now.getTime() + 3 * 3_600_000);
+  const today = there.getUTCDay();
+  const time = there.toISOString().slice(11, 16);
+  if (openDays.includes(today) && time >= opensAt && time < closesAt)
+    return { open: true, text: `Open now, until ${clock(closesAt)}` };
+  const wait = [0, 1, 2, 3, 4, 5, 6, 7].find(
+    (days) => openDays.includes((today + days) % 7) && (days > 0 || time < opensAt),
+  )!;
+  const name = week.find(({ day }) => day === (today + wait) % 7)!.name;
+  const when = wait === 0 ? "" : wait === 1 ? " tomorrow" : ` ${name}`;
+  return { open: false, text: `Closed now, opens${when} at ${clock(opensAt)}` };
+}
+
 /** Reads "2.0347, 45.3029", or the exact pin in a full Google Maps link. */
 export function readPosition(text: string) {
   const found =
@@ -46,3 +66,6 @@ export function readPosition(text: string) {
 
 export const mapLink = (latitude: number, longitude: number) =>
   `https://www.google.com/maps?q=${latitude},${longitude}`;
+
+export const directionsLink = (latitude: number, longitude: number) =>
+  `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`;

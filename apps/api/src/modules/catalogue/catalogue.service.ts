@@ -16,6 +16,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   productInclude,
+  shopBranchSelect,
   toAdminProduct,
   toShopProduct,
   toShopProductDetails,
@@ -51,7 +52,12 @@ export class CatalogueService {
       include: productInclude,
     });
     if (!row) throw new NotFoundException('Product not found');
-    return toShopProductDetails(row);
+    const branches = await this.prisma.branch.findMany({
+      where: { active: true, products: { some: { productId: row.id } } },
+      select: shopBranchSelect,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return toShopProductDetails(row, branches);
   }
 
   async findAllForAdmin(query: AdminProductsQuery) {
@@ -100,6 +106,7 @@ export class CatalogueService {
         select: { id: true },
       });
       await this.saveOptions(tx, id, input);
+      await this.saveBranches(tx, id, input.branchIds);
       return id;
     });
   }
@@ -120,6 +127,7 @@ export class CatalogueService {
           data: { slug: await this.freeSlug(tx, input.name) },
         });
       removed = await this.saveOptions(tx, id, input);
+      await this.saveBranches(tx, id, input.branchIds);
       return id;
     });
     await this.photos.discard(removed);
@@ -343,6 +351,21 @@ export class CatalogueService {
           data: { available },
         });
     return before.filter((url) => !after.includes(url));
+  }
+
+  private async saveBranches(tx: Tx, productId: string, ids?: string[]) {
+    if (!ids) return;
+    if ((await tx.branch.count({ where: { id: { in: ids } } })) !== ids.length)
+      throw new BadRequestException(
+        'One of these branches no longer exists. Reload the page.',
+      );
+    await tx.productBranch.deleteMany({
+      where: { productId, branchId: { notIn: ids } },
+    });
+    await tx.productBranch.createMany({
+      data: ids.map((branchId) => ({ productId, branchId })),
+      skipDuplicates: true,
+    });
   }
 
   private assertKnown(ids: string[], rows: { id: string }[]) {

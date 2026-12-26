@@ -52,6 +52,7 @@ model Product {
   colours        ProductColour[]
   sizes          ProductSize[]
   variants       ProductVariant[]
+  branches       ProductBranch[]
 
   @@index([categoryId])
   @@index([brandId])

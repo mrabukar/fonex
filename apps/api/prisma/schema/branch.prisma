@@ -20,6 +20,19 @@ model Branch {
   active    Boolean  @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  products  ProductBranch[]
 
   @@map("branch")
+}
+
+/// The branches that have a product. A product with none can still be ordered.
+model ProductBranch {
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  branchId  String
+  branch    Branch  @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@id([productId, branchId])
+  @@index([branchId])
+  @@map("product_branch")
 }

@@ -8,6 +8,7 @@ import { Icon } from "@/components/fx/icon";
 import { Pic } from "@/components/fx/pic";
 import { apiClient } from "@/lib/api-client";
 import { hoursText } from "@/lib/branches";
+import { plural } from "@/lib/format";
 import { MoreNav } from "./console-nav";
 import { messageOf } from "./message-of";
 
@@ -113,6 +114,11 @@ function Row({ branch: b, onToggle }: { branch: AdminBranch; onToggle: () => voi
         ) : (
           <p className="sm mut">{hoursText(b)}</p>
         )}
+        <Link href={`${page}/products`} className="products-link">
+          {b.productCount ? `${plural(b.productCount, "product")} on the shelf` : "Fill its shelf"}
+          <span className="sr">, {b.name}</span>
+          <Icon name="right" size={16} />
+        </Link>
       </div>
       <Link href={page} className="btn sec2 s">
         Edit<span className="sr"> {b.name}</span>

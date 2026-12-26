@@ -26,6 +26,7 @@ import {
   variantOf,
 } from "@/lib/catalogue";
 import { AddedDrawer } from "./added-drawer";
+import { AvailableAt } from "./available-at";
 import { CompareTable } from "./compare-table";
 
 export function ProductPage({ product }: { product: ShopProductDetails }) {
@@ -223,6 +224,9 @@ export function ProductPage({ product }: { product: ShopProductDetails }) {
               </Link>
             )}
             <WhatsAppLink message={question}>Ask about it on WhatsApp</WhatsAppLink>
+            {stock === "in_stock" && (
+              <AvailableAt name={product.name} branches={product.branches} />
+            )}
             <ul
               className="stack sm"
               style={{

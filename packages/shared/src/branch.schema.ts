@@ -56,6 +56,16 @@ export const branchSchema = z
       for (const { field, label } of branchNeeds(branch)) problem(field, `Add ${label}`);
   });
 
+/** Only what changes, so two people choosing products at once don't undo each other. */
+export const branchProductsSchema = z
+  .object({
+    add: z.array(z.string().min(1)).max(2000).default([]),
+    remove: z.array(z.string().min(1)).max(2000).default([]),
+  })
+  .refine(({ add, remove }) => !add.some((id) => remove.includes(id)), {
+    message: "A product can’t be added and removed at once",
+  });
+
 export const branchActiveSchema = z.object({ active: z.boolean() });
 
 type Details = Pick<
@@ -82,4 +92,7 @@ export function branchNeeds(branch: Details) {
 }
 
 export type BranchInput = z.output<typeof branchSchema>;
-export type AdminBranch = BranchInput & { id: string };
+export type BranchProductsInput = z.output<typeof branchProductsSchema>;
+export type AdminBranch = BranchInput & { id: string; productCount: number };
+/** A branch as shoppers see it. */
+export type ShopBranch = Omit<BranchInput, "active"> & { id: string };

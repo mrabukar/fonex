@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MAX_PHOTOS, whyNotShowable, type AdminProduct, type ShopListItem } from "@fonex/shared";
+import {
+  MAX_PHOTOS,
+  whyNotShowable,
+  type AdminBranch,
+  type AdminProduct,
+  type ShopListItem,
+} from "@fonex/shared";
 import { toast } from "sonner";
 import { Icon } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
@@ -49,6 +55,7 @@ type Loaded = {
   product: AdminProduct | null;
   categories: ShopListItem[];
   brands: ShopListItem[];
+  branches: AdminBranch[];
 };
 
 export function ProductEditor({ id }: { id: string }) {
@@ -59,12 +66,13 @@ export function ProductEditor({ id }: { id: string }) {
 
   const load = useCallback(async () => {
     try {
-      const [product, categories, brands] = await Promise.all([
+      const [product, categories, brands, branches] = await Promise.all([
         isNew ? null : apiClient.get<AdminProduct>(`${PATH}/${id}`),
         apiClient.get<ShopListItem[]>("/api/admin/categories"),
         apiClient.get<ShopListItem[]>("/api/admin/brands"),
+        apiClient.get<AdminBranch[]>("/api/admin/branches"),
       ]);
-      setLoaded({ product, categories, brands });
+      setLoaded({ product, categories, brands, branches });
       setFailed("");
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return setMissing(true);
@@ -120,7 +128,7 @@ export function ProductEditor({ id }: { id: string }) {
   return <Editor {...loaded} />;
 }
 
-function Editor({ product, categories, brands }: Loaded) {
+function Editor({ product, categories, brands, branches }: Loaded) {
   const router = useRouter();
   const [saved, setSaved] = useState(product);
   const [draft, setDraft] = useState<ProductDraft>(() =>
@@ -759,6 +767,60 @@ function Editor({ product, categories, brands }: Loaded) {
               </div>
             </section>
           )}
+
+          <section className="sec-a">
+            <div>
+              <h2 className="h3">Where can people find it?</h2>
+              <p className="sm mut" style={{ marginTop: 6 }}>
+                Tap every branch that has it. Shoppers see them on its page.
+              </p>
+            </div>
+            <div>
+              <div className="places-pick">
+                {branches.map((b) => {
+                  const on = draft.branchIds.includes(b.id);
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      className={on ? "on" : undefined}
+                      aria-pressed={on}
+                      onClick={() =>
+                        edit((d) => ({
+                          branchIds: on
+                            ? d.branchIds.filter((x) => x !== b.id)
+                            : [...d.branchIds, b.id],
+                        }))
+                      }
+                    >
+                      <Icon name="store" size={22} />
+                      <span>
+                        <b>{b.name}</b>
+                        <span className="sm">{b.city}</span>
+                        {!b.active && (
+                          <span className="sm">Shoppers don’t see this branch yet</span>
+                        )}
+                      </span>
+                      <span className="sm say">
+                        <Icon name={on ? "check" : "plus"} size={16} strokeWidth={2.4} />
+                        {on ? "It’s here" : "Put it here"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {branches.length === 0 && (
+                <p className="mut">
+                  No branches yet. <Link href="/admin/branches/new">Add your first one</Link>
+                </p>
+              )}
+              {branches.length > 0 && draft.branchIds.length === 0 && (
+                <p className="hint" style={{ marginTop: 12 }}>
+                  Not in a branch yet. Shoppers can still order it, but won’t see where it is.
+                </p>
+              )}
+            </div>
+          </section>
 
           <section className="sec-a">
             <div>

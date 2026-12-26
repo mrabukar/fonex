@@ -57,7 +57,7 @@ describe('branches', () => {
 
   it('saves an unfinished branch switched off, and lists the first one first', async () => {
     const main = await add({ ...empty, name: ' Main ', address: '  ' });
-    expect(main).toEqual({ ...empty, id: main.id });
+    expect(main).toEqual({ ...empty, id: main.id, productCount: 0 });
     const second = await add({ ...full, name: 'MS2', city: 'Baidoa' });
     const list = (await t.admin().get(url).expect(200)).body as AdminBranch[];
     expect(list.map((b) => b.id)).toEqual([main.id, second.id]);

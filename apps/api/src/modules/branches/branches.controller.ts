@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Put } from '@nestjs/common';
 import { Roles } from '@thallesp/nestjs-better-auth';
-import { BranchActiveDto, BranchDto } from './branch.dto';
+import { BranchActiveDto, BranchDto, BranchProductsDto } from './branch.dto';
 import { BranchesService } from './branches.service';
 
 /** Branches are switched off rather than deleted, so there is no delete here. */
@@ -33,5 +33,16 @@ export class AdminBranchesController {
   @Patch(':id/active')
   setActive(@Param('id') id: string, @Body() body: BranchActiveDto) {
     return this.branches.setActive(id, body.active);
+  }
+
+  /** The ids of the products this branch has. */
+  @Get(':id/products')
+  findProducts(@Param('id') id: string) {
+    return this.branches.findProducts(id);
+  }
+
+  @Patch(':id/products')
+  changeProducts(@Param('id') id: string, @Body() body: BranchProductsDto) {
+    return this.branches.changeProducts(id, body);
   }
 }

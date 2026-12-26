@@ -3381,6 +3381,254 @@ a.partner:hover {
   height: 100%;
   object-fit: cover;
 }
+.fx .products-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--navy);
+}
+.fx .products-link:hover {
+  text-decoration: underline;
+}
+.places-pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+.fx .places-pick button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-m);
+}
+.fx .places-pick button:hover {
+  border-color: var(--navy);
+}
+.places-pick button > span:not(.say) {
+  display: grid;
+  flex: 1;
+}
+.places-pick .say {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: 6px;
+  width: 100%;
+  font-weight: 700;
+  color: var(--navy);
+}
+.fx .places-pick button.on {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+.places-pick .on .say {
+  color: #ffd48a;
+}
+
+/* A branch as a shelf. Every row of products stands on an amber board, with names below it. */
+.shelf-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.shelf-head > .ib {
+  margin: 0 -8px 0 -10px;
+}
+.shelf-head .t.shopfront {
+  width: 88px;
+  height: 66px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--mist);
+}
+.shelf-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 20px;
+}
+.shelf-zone {
+  padding: 20px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-l);
+}
+.shelf-zone.inviting {
+  border: 1.5px dashed var(--navy);
+}
+.shelf-zone.over {
+  background: #eef1fb;
+}
+.fx .shelf,
+.fx .shelf-away {
+  --photo: 112px;
+  --row: 184px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-auto-rows: var(--row);
+}
+.fx .shelf {
+  min-height: var(--row);
+  background: repeating-linear-gradient(
+    transparent 0 var(--photo),
+    var(--amber) var(--photo) calc(var(--photo) + 5px),
+    transparent calc(var(--photo) + 5px) var(--row)
+  );
+}
+.shelf-note {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--photo);
+  text-align: center;
+}
+.fx .shelf-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0 6px;
+  text-align: center;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.fx button.shelf-tile {
+  cursor: grab;
+}
+.shelf-tile .photo {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 112px;
+  color: var(--text-3);
+  transition: transform 0.2s var(--ease);
+}
+.shelf-tile .photo img {
+  height: 104px;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: bottom;
+  pointer-events: none;
+}
+.shelf-tile .photo svg {
+  margin-bottom: 14px;
+}
+.shelf-tile .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.shelf-tile .hid {
+  display: block;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.shelf-tile .sign {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--navy);
+}
+.shelf-tile:hover .sign {
+  border-color: var(--navy);
+}
+.shelf-tile:hover .photo {
+  transform: translateY(-4px);
+}
+.shelf-tile.gone {
+  opacity: 0.25;
+}
+.fx .shelf-tile.held {
+  cursor: grabbing;
+}
+.shelf-tile.held .photo {
+  transform: scale(1.12) rotate(-4deg);
+  filter: drop-shadow(0 14px 14px rgba(11, 18, 38, 0.25));
+}
+.shelf-tile.landed .photo {
+  animation: shelf-land 0.35s var(--ease);
+}
+@keyframes shelf-land {
+  from {
+    transform: translateY(-22px);
+  }
+}
+@media (max-width: 1100px) {
+  .shelf-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .shelf-zone {
+    padding: 16px 12px;
+  }
+  .fx .shelf,
+  .fx .shelf-away {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .shelf-head .srch {
+    width: 100%;
+  }
+  .shelf-head .t.shopfront {
+    width: 64px;
+    height: 48px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shelf-tile.landed .photo {
+    animation: none;
+  }
+  .shelf-tile .photo {
+    transition: none;
+  }
+}
+.at-branch {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+}
+.at-branch ul {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+}
+.at-branch li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.at-branch .open {
+  font-weight: 700;
+  color: var(--green);
+}
+.at-branch li > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--navy);
+}
 .needs {
   color: #704400;
 }

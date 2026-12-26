@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import type { AdminProduct, ShopListItem } from "@fonex/shared";
+import type { AdminBranch, AdminProduct, ShopListItem } from "@fonex/shared";
 import { toast } from "sonner";
 import { Icon } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
@@ -51,6 +51,7 @@ export function Products() {
   const asked = useSearchParams().get("filter") as Filter;
   const [products, setProducts] = useState<AdminProduct[] | null>(null);
   const [categories, setCategories] = useState<ShopListItem[]>([]);
+  const [branches, setBranches] = useState<AdminBranch[]>([]);
   const [failed, setFailed] = useState("");
   const [tab, setTab] = useState<Filter>(asked in filters ? asked : "all");
   const [q, setQ] = useState("");
@@ -62,12 +63,14 @@ export function Products() {
 
   const load = useCallback(async () => {
     try {
-      const [all, lists] = await Promise.all([
+      const [all, lists, places] = await Promise.all([
         fetchAllPages<AdminProduct>(PATH, {}),
         apiClient.get<ShopListItem[]>("/api/admin/categories"),
+        apiClient.get<AdminBranch[]>("/api/admin/branches"),
       ]);
       setProducts(all);
       setCategories(lists);
+      setBranches(places);
       setFailed("");
     } catch (err) {
       setFailed(messageOf(err, "The products didn’t load. Check your connection and try again."));
@@ -190,6 +193,7 @@ export function Products() {
             <Row
               key={p.id}
               product={p}
+              branches={branches}
               selected={picked.includes(p.id)}
               onSelect={() =>
                 setPicked(
@@ -317,8 +321,17 @@ export function Products() {
   );
 }
 
+/** "Main branch, MS2 and 2 more", or that no branch has it. */
+function whereText(product: AdminProduct, branches: AdminBranch[]) {
+  const names = branches.filter((b) => product.branchIds.includes(b.id)).map((b) => b.name);
+  if (!names.length) return "Not in a branch yet";
+  const more = names.length - 2;
+  return names.slice(0, 2).join(", ") + (more > 0 ? ` and ${more} more` : "");
+}
+
 function Row({
   product: p,
+  branches,
   selected,
   onSelect,
   onTyping,
@@ -326,6 +339,7 @@ function Row({
   onDelete,
 }: {
   product: AdminProduct;
+  branches: AdminBranch[];
   selected: boolean;
   onSelect: () => void;
   onTyping: (on: boolean) => void;
@@ -364,6 +378,7 @@ function Row({
             {p.name}
           </Link>
           <p className="sm mut">{p.category.name}</p>
+          {branches.length > 0 && <p className="sm mut">{whereText(p, branches)}</p>}
         </div>
       </div>
       <span className="row co" style={{ gap: 5 }}>

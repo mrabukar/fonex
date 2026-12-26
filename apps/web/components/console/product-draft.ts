@@ -64,6 +64,7 @@ export type ProductDraft = {
   onOffer: boolean;
   preOrder: boolean;
   visible: boolean;
+  branchIds: string[];
   colours: ColourDraft[];
   sizes: SizeDraft[];
   specs: SpecDraft[];
@@ -135,6 +136,7 @@ export function emptyDraft(categoryId: string): ProductDraft {
     onOffer: false,
     preOrder: false,
     visible: false,
+    branchIds: [],
     colours: [],
     sizes: [newSize()],
     specs: blankPhoneSpecs(),
@@ -156,6 +158,7 @@ export function toDraft(p: AdminProduct): ProductDraft {
     onOffer: p.sizes.some((s) => s.oldPriceCents !== null),
     preOrder: p.preOrder,
     visible: p.visible,
+    branchIds: p.branchIds,
     colours: p.colours.map((c) => ({
       ...c,
       key: c.id,

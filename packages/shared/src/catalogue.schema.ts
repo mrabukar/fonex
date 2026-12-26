@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ShopBranch } from "./branch.schema";
 import { paginationQuerySchema } from "./pagination.schema";
 
 export const productTierValues = ["flagship", "mid_range"] as const;
@@ -96,6 +97,12 @@ export const catalogueProductSchema = z
     priceOnRequest: z.boolean().default(false),
     preOrder: z.boolean().default(false),
     visible: z.boolean().default(false),
+    /** The branches that have it. Leave out to keep them as they are. */
+    branchIds: z
+      .array(z.string().min(1))
+      .max(200)
+      .transform((ids) => [...new Set(ids)])
+      .optional(),
     colours: z.array(catalogueColourSchema).max(20).default([]),
     sizes: z.array(catalogueSizeSchema).max(20).default([]),
     /** Colour and size pairs that are switched off. Leave out to keep the switches as they are. */
@@ -185,12 +192,18 @@ export type ShopProduct = CatalogueOptions & {
   createdAt: Date | string;
 };
 
-export type ShopProductDetails = ShopProduct & {
+type ProductDetails = ShopProduct & {
   description: string | null;
   warranty: string | null;
 };
 
-export type AdminProduct = ShopProductDetails & {
+export type ShopProductDetails = ProductDetails & {
+  /** Where shoppers can find it. Only branches that are on. */
+  branches: ShopBranch[];
+};
+
+export type AdminProduct = ProductDetails & {
+  branchIds: string[];
   code: string | null;
   categoryId: string;
   brandId: string | null;

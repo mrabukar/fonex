@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import type {
   AdminProduct,
   ProductSpec,
+  ShopBranch,
   ShopProduct,
   ShopProductDetails,
   ShopStock,
@@ -21,7 +22,24 @@ export const productInclude = {
   },
   sizes: { orderBy: byPosition },
   variants: { orderBy: { id: 'asc' } },
+  branches: { select: { branchId: true } },
 } satisfies Prisma.ProductInclude;
+
+/** Lists each public field by name, like the products below. */
+export const shopBranchSelect = {
+  id: true,
+  name: true,
+  city: true,
+  address: true,
+  phone: true,
+  whatsapp: true,
+  openDays: true,
+  opensAt: true,
+  closesAt: true,
+  latitude: true,
+  longitude: true,
+  imageUrl: true,
+} satisfies Prisma.BranchSelect;
 
 export type ProductRow = Prisma.ProductGetPayload<{
   include: typeof productInclude;
@@ -57,6 +75,7 @@ export function toAdminProduct(row: ProductRow): AdminProduct {
     priceOnRequest: row.priceOnRequest,
     preOrder: row.preOrder,
     visible: row.visible,
+    branchIds: row.branches.map((b) => b.branchId),
     isOffer:
       !row.priceOnRequest && row.sizes.some((s) => s.oldPriceCents !== null),
     stock: stockOf(row),
@@ -117,10 +136,14 @@ export function toShopProduct(row: ProductRow): ShopProduct {
   };
 }
 
-export function toShopProductDetails(row: ProductRow): ShopProductDetails {
+export function toShopProductDetails(
+  row: ProductRow,
+  branches: ShopBranch[],
+): ShopProductDetails {
   return {
     ...toShopProduct(row),
     description: row.description,
     warranty: row.warranty,
+    branches,
   };
 }
