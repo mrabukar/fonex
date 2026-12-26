@@ -15,6 +15,7 @@ const shopItems: Item[] = [
   { label: "Products", href: "/admin/products", icon: "box" },
   { label: "Categories", href: "/admin/categories", icon: "list" },
   { label: "Brands", href: "/admin/brands", icon: "tag" },
+  { label: "Delivery", href: "/admin/delivery", icon: "truck" },
   { label: "Homepage", href: "/admin/homepage", icon: "home" },
   { label: "News", href: "/admin/news", icon: "news" },
   { label: "Partners", href: "/admin/partners", icon: "store" },

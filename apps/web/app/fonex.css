@@ -3360,6 +3360,27 @@ a.partner:hover {
 .ar.list-row.editing {
   grid-template-columns: 52px minmax(0, 1fr);
 }
+.ar.place-row {
+  grid-template-columns: minmax(0, 1fr) 112px 116px;
+}
+.place-row > :last-child {
+  justify-self: end;
+}
+.fx .place-row .region {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  text-align: left;
+}
+.fx .place-row .region:disabled {
+  color: inherit;
+  opacity: 1;
+  cursor: default;
+}
+.places {
+  padding-left: 30px;
+}
 .fx .photos {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
@@ -3475,6 +3496,25 @@ a.partner:hover {
   .ar.list-row:not(.editing) {
     grid-template-columns: 52px minmax(0, 1fr) auto;
     row-gap: 0;
+  }
+  .ar.place-row {
+    grid-template-columns: minmax(0, 1fr) 96px 44px;
+    gap: 10px;
+  }
+  /* The button for the whole region goes under its name. */
+  .ar.place-row:has(> .region) {
+    grid-template-columns: minmax(0, 1fr) 96px;
+  }
+  .place-row > .region ~ .btn {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-left: 30px;
+  }
+  .fx .place-row .pin {
+    width: 96px;
+  }
+  .places {
+    padding-left: 14px;
   }
   /* The arrows and delete go under the name, lined up with it. */
   .ar.list-row .moves {

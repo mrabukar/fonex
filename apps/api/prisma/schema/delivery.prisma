@@ -1,0 +1,24 @@
+// The migration also fills in every region and district, and refuses fees below zero.
+model DeliveryRegion {
+  id        String             @id @default(cuid())
+  name      String
+  /// US cents. Used by every district without its own fee. 0 is free delivery.
+  feeCents  Int?
+  districts DeliveryDistrict[]
+
+  @@map("delivery_region")
+}
+
+model DeliveryDistrict {
+  id       String         @id @default(cuid())
+  regionId String
+  region   DeliveryRegion @relation(fields: [regionId], references: [id], onDelete: Restrict)
+  name     String
+  /// US cents. Empty means the region's fee.
+  feeCents Int?
+  /// Only a district with a fee can be on.
+  active   Boolean        @default(false)
+
+  @@index([regionId])
+  @@map("delivery_district")
+}
