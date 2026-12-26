@@ -90,3 +90,7 @@ export function toDollars(cents: number | null) {
   if (cents === null) return "";
   return cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100);
 }
+
+/** Whether a shopper can go and see it at this branch today. */
+export const isAt = (product: Pick<ShopProduct, "branchIds" | "stock">, branchId: string) =>
+  product.stock === "in_stock" && product.branchIds.includes(branchId);

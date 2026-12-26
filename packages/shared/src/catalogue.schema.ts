@@ -189,6 +189,8 @@ export type ShopProduct = CatalogueOptions & {
   priceOnRequest: boolean;
   isOffer: boolean;
   stock: ShopStock;
+  /** The branches that have it. Shoppers only get the ones that are on. */
+  branchIds: string[];
   createdAt: Date | string;
 };
 
@@ -203,7 +205,6 @@ export type ShopProductDetails = ProductDetails & {
 };
 
 export type AdminProduct = ProductDetails & {
-  branchIds: string[];
   code: string | null;
   categoryId: string;
   brandId: string | null;

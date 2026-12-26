@@ -9,8 +9,10 @@ import {
   type AdminBranch,
   type BranchInput,
   type BranchProductsInput,
+  type ShopBranch,
 } from '@fonex/shared';
 import { PrismaService } from '../../prisma/prisma.service';
+import { shopBranchSelect } from '../catalogue/catalogue.mapper';
 import { PhotosService } from '../catalogue/photos.service';
 
 type Tx = Prisma.TransactionClient;
@@ -43,6 +45,15 @@ export class BranchesService {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     return rows.map(toAdminBranch);
+  }
+
+  /** For shoppers, in the same order. */
+  findActive(): Promise<ShopBranch[]> {
+    return this.prisma.branch.findMany({
+      where: { active: true },
+      select: shopBranchSelect,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
   }
 
   async findOne(id: string): Promise<AdminBranch> {

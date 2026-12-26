@@ -8,9 +8,9 @@ import { FaqList } from "@/components/shop/faq-list";
 import { ProductCard } from "@/components/shop/product-card";
 import { useShop } from "@/components/shop/shop-data";
 import { FALLBACK_TILE } from "@/lib/cart";
-import { canOrder } from "@/lib/catalogue";
-import { canFeature } from "@/lib/homepage";
+import { canFeature, newArrivals, onOffer } from "@/lib/homepage";
 import { supportEmail, supportPhone } from "@/lib/mock/settings";
+import { BranchMap } from "./branch-map";
 import { Hero } from "./hero";
 
 /** A short line for the categories that need one. */
@@ -34,7 +34,7 @@ export function HomePage({ homepage }: { homepage: ShopHomepage }) {
   const featured = homepage.featured
     .map((id) => products.find((p) => p.id === id))
     .filter((p): p is ShopProduct => !!p && canFeature(p));
-  const offers = products.filter((p) => p.isOffer && canOrder(p)).slice(0, 4);
+  const offers = onOffer(products);
 
   return (
     <>
@@ -56,7 +56,7 @@ export function HomePage({ homepage }: { homepage: ShopHomepage }) {
               See all<span className="no-m"> new arrivals</span>
             </Link>
           </div>
-          <Rail products={products.slice(0, 4)} />
+          <Rail products={newArrivals(products)} />
         </section>
       )}
       {shows("offers") && offers.length > 0 && (
@@ -72,6 +72,7 @@ export function HomePage({ homepage }: { homepage: ShopHomepage }) {
           </div>
         </section>
       )}
+      {shows("branches") && <BranchMap />}
       <section className="wrap sec">
         <div className="why">
           <div className="stack" style={{ gap: 20, alignItems: "flex-start" }}>

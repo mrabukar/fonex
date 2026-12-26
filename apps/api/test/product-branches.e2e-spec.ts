@@ -1,6 +1,7 @@
 import type {
   AdminBranch,
   AdminProduct,
+  ShopBranch,
   ShopProductDetails,
 } from '@fonex/shared';
 import { photo, startTestApp, type TestApp } from './test-app';
@@ -85,7 +86,16 @@ describe('products in branches', () => {
       .admin()
       .patch(`${BRANCHES}/${main.id}/active`, { active: false })
       .expect(200);
-    const { branches } = await inShop(p.slug);
+    const { branches, branchIds } = await inShop(p.slug);
+    expect(branchIds).toEqual([second.id]);
+    const list = (await t.stranger().get('/api/shop/products').expect(200))
+      .body as ShopProductDetails[];
+    expect(list[0].branchIds).toEqual([second.id]);
+    // The branch map: only the branches that are on, with the same public details.
+    const map = await t.stranger().get('/api/shop/branches').expect(200);
+    const shown = map.body as ShopBranch[];
+    expect(shown.map((b) => b.name)).toEqual(['MS2', 'MS3']);
+    expect(shown[0]).toEqual(branches[0]);
     expect(branches.map((b) => b.name)).toEqual(['MS2']);
     expect(Object.keys(branches[0]).sort()).toEqual(
       [

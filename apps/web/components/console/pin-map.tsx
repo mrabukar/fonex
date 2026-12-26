@@ -1,23 +1,12 @@
 "use client";
 
-import "leaflet/dist/leaflet.css";
-import { useEffect, useId, useRef, useState } from "react";
-import { SOMALIA } from "@fonex/shared";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import { Icon } from "@/components/fx/icon";
-import { outline } from "@/lib/place-positions";
-import { findPlaces, placeNamed, type Place } from "@/lib/places";
+import { PlaceSearch } from "@/components/fx/place-search";
+import { fadeAround, LIMITS, somaliaMap } from "@/components/fx/somalia-map";
+import { placeNamed, type Place } from "@/lib/places";
 
-/** The free OpenStreetMap map. Its name must stay visible on it. */
-const TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const CREDIT =
-  '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
-
-/** The country itself, for the first view. */
-const COUNTRY = L.latLngBounds([-1.7, 41], [12, 51.4]);
-const LIMITS = L.latLngBounds([SOMALIA.south, SOMALIA.west], [SOMALIA.north, SOMALIA.east]);
-/** The outline is rough, so it goes away before it could look wrong beside a border town. */
-const OUTLINE_UNTIL = 8;
 /** Close enough to tell one building from the next. */
 const CLOSE = 17;
 
@@ -68,55 +57,17 @@ export function PinMap({
 
   useEffect(() => {
     if (!box.current) return;
-    const view = L.map(box.current, {
-      zoomControl: false,
-      scrollWheelZoom: false,
-      minZoom: 5,
-      maxZoom: 19,
-      maxBounds: LIMITS.pad(0.4),
-      maxBoundsViscosity: 0.8,
-    }).fitBounds(COUNTRY);
-    view.attributionControl.setPrefix(false);
-    const layer = L.tileLayer(TILES, { maxZoom: 19, attribution: CREDIT }).addTo(view);
-    const around = L.polygon(
-      [
-        [
-          [-60, -90],
-          [-60, 180],
-          [75, 180],
-          [75, -90],
-        ],
-        outline,
-      ],
-      { className: "around", interactive: false },
-    ).addTo(view);
-    view.on("zoomend", () => {
-      if (view.getZoom() <= OUTLINE_UNTIL) around.addTo(view);
-      else around.remove();
-    });
-    let loaded = false;
-    layer.on("tileload", () => {
-      loaded = true;
-      setOffline(false);
-    });
-    layer.on("tileerror", () => {
-      if (!loaded) setOffline(true);
-    });
+    const { map: view, tiles: layer } = somaliaMap(box.current, setOffline);
+    fadeAround(view);
     view.on("click", (e) => {
       pin(e.latlng);
       // A tap on the whole country is far from exact, so move closer for the next one.
       if (view.getZoom() < CLOSE - 1)
         view.setView(e.latlng, Math.min(view.getZoom() + 4, CLOSE - 1));
     });
-    // The wheel scrolls the page until the map is in use.
-    view.on("focus", () => view.scrollWheelZoom.enable());
-    view.on("blur", () => view.scrollWheelZoom.disable());
-    const resized = new ResizeObserver(() => view.invalidateSize());
-    resized.observe(box.current);
     map.current = view;
     tiles.current = layer;
     return () => {
-      resized.disconnect();
       view.remove();
       map.current = null;
       marker.current = null;
@@ -188,7 +139,7 @@ export function PinMap({
   return (
     <div>
       <div className="pin-map">
-        <div ref={box} className="canvas" role="region" aria-label="Map of Somalia" />
+        <div ref={box} className="canvas country-map" role="region" aria-label="Map of Somalia" />
         {offline && (
           <div className="note" role="alert">
             <p className="hint e">
@@ -200,6 +151,7 @@ export function PinMap({
           </div>
         )}
         <PlaceSearch
+          label="Search a region or district"
           onChoose={(place) => {
             if (map.current) show(map.current, place);
             setMessage(
@@ -235,89 +187,4 @@ export function PinMap({
 function show(map: L.Map, { points, region }: Place) {
   if (points.length === 1) map.setView(points[0], region.startsWith("Banaadir") ? 15 : 14);
   else map.fitBounds(L.latLngBounds(points), { padding: [40, 40] });
-}
-
-function PlaceSearch({ onChoose }: { onChoose: (place: Place) => void }) {
-  const id = useId();
-  const [text, setText] = useState("");
-  const [open, setOpen] = useState(false);
-  const [at, setAt] = useState(0);
-  const found = open ? findPlaces(text) : [];
-
-  function choose(place: Place) {
-    setText(place.name);
-    setOpen(false);
-    onChoose(place);
-  }
-
-  function onKeyDown(event: React.KeyboardEvent) {
-    if (event.key === "Enter") {
-      // Enter would save the whole form.
-      event.preventDefault();
-      if (found[at]) choose(found[at]);
-    } else if (event.key === "Escape") setOpen(false);
-    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      if (!open) return setOpen(true);
-      const next = at + (event.key === "ArrowDown" ? 1 : -1);
-      const index = (next + found.length) % (found.length || 1);
-      setAt(index);
-      document.getElementById(`${id}-${index}`)?.scrollIntoView({ block: "nearest" });
-    }
-  }
-
-  return (
-    <div className="find">
-      <label className="srch">
-        <Icon name="search" size={18} />
-        <input
-          type="search"
-          role="combobox"
-          aria-label="Search a region or district"
-          aria-expanded={open}
-          aria-controls={`${id}-list`}
-          aria-autocomplete="list"
-          aria-activedescendant={open && found[at] ? `${id}-${at}` : undefined}
-          placeholder="Search a region or district"
-          autoComplete="off"
-          value={text}
-          onFocus={(e) => {
-            e.target.select();
-            setOpen(true);
-            setAt(0);
-          }}
-          onBlur={() => setOpen(false)}
-          onChange={(e) => {
-            setText(e.target.value);
-            setOpen(true);
-            setAt(0);
-          }}
-          onKeyDown={onKeyDown}
-        />
-      </label>
-      {open && (
-        <ul id={`${id}-list`} role="listbox" aria-label="Places">
-          {found.map((place, i) => (
-            <li
-              key={place.key}
-              id={`${id}-${i}`}
-              role="option"
-              aria-selected={i === at}
-              // Keeps the field focused, so the list is still there for the click.
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(place)}
-            >
-              {place.name}
-              <span className="sm mut">{place.region || "Region"}</span>
-            </li>
-          ))}
-          {!found.length && (
-            <li role="option" aria-selected={false} aria-disabled="true">
-              No place matches. Try another spelling.
-            </li>
-          )}
-        </ul>
-      )}
-    </div>
-  );
 }

@@ -1,6 +1,12 @@
 import { cache } from "react";
 import { connection } from "next/server";
-import type { ShopHomepage, ShopListItem, ShopProduct, ShopProductDetails } from "@fonex/shared";
+import type {
+  ShopBranch,
+  ShopHomepage,
+  ShopListItem,
+  ShopProduct,
+  ShopProductDetails,
+} from "@fonex/shared";
 import { ApiError, apiClient, fetchAllPages } from "./api-client";
 
 export type ShopCategory = Pick<ShopListItem, "id" | "name" | "slug" | "imageUrl" | "tile">;
@@ -8,6 +14,8 @@ export type Shop = {
   /** Newest first. */
   products: ShopProduct[];
   categories: ShopCategory[];
+  /** The branches that are on, oldest first. */
+  branches: ShopBranch[];
   /** True when the API didn't answer. The other pages still open. */
   failed: boolean;
 };
@@ -17,15 +25,20 @@ export async function loadShop(): Promise<Shop> {
   // Never at build time: the API may be off then, and an empty shop would be saved in the page.
   await connection();
   try {
-    const [products, categories] = await Promise.all([
+    const [products, categories, branches] = await Promise.all([
       apiClient.get<ShopProduct[]>("/api/shop/products"),
       fetchAllPages<ShopCategory & { position: number }>("/api/categories", {}),
+      // The shop still works without its branches.
+      apiClient.get<ShopBranch[]>("/api/shop/branches").catch((err) => {
+        console.error("The branches didn't load", err);
+        return [];
+      }),
     ]);
     categories.sort((a, b) => a.position - b.position);
-    return { products, categories, failed: false };
+    return { products, categories, branches, failed: false };
   } catch (err) {
     console.error("The shop's products didn't load", err);
-    return { products: [], categories: [], failed: true };
+    return { products: [], categories: [], branches: [], failed: true };
   }
 }
 

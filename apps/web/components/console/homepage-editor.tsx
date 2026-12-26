@@ -7,6 +7,7 @@ import {
   homeSectionValues,
   MAX_BANNER,
   MAX_FEATURED,
+  type AdminBranch,
   type AdminProduct,
   type BannerItem,
   type BannerTheme,
@@ -19,7 +20,6 @@ import { Orbit } from "@/components/fx/orbit";
 import { Pic } from "@/components/fx/pic";
 import { apiClient, fetchAllPages } from "@/lib/api-client";
 import { FALLBACK_TILE } from "@/lib/cart";
-import { canOrder } from "@/lib/catalogue";
 import { date } from "@/lib/format";
 import {
   bannerPhoto,
@@ -27,6 +27,8 @@ import {
   bannerThemes,
   canFeature,
   homeSections,
+  newArrivals,
+  onOffer,
   themeOrder,
 } from "@/lib/homepage";
 import { MoreNav } from "./console-nav";
@@ -49,15 +51,18 @@ function whyNotShowing(product: AdminProduct, item?: BannerItem) {
   return null;
 }
 
+type Data = { homepage: Homepage; products: AdminProduct[]; branches: AdminBranch[] };
+
 export function HomepageEditor() {
-  const [data, setData] = useState<{ homepage: Homepage; products: AdminProduct[] } | null>(null);
+  const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [homepage, products] = await Promise.all([
+      const [homepage, products, branches] = await Promise.all([
         apiClient.get<Homepage>(PATH),
         fetchAllPages<AdminProduct>("/api/admin/products", {}),
+        apiClient.get<AdminBranch[]>("/api/admin/branches"),
       ]);
       setData({
         homepage,
@@ -65,6 +70,7 @@ export function HomepageEditor() {
           // Shoppers never see a colour without a photo.
           .map((p) => ({ ...p, colours: p.colours.filter((c) => c.images.length) }))
           .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)),
+        branches,
       });
       setFailed("");
     } catch (err) {
@@ -101,7 +107,7 @@ export function HomepageEditor() {
   );
 }
 
-function Editor({ homepage, products }: { homepage: Homepage; products: AdminProduct[] }) {
+function Editor({ homepage, products, branches }: Data) {
   const [draft, setDraft] = useState(homepage);
   const [picked, setPicked] = useState(0);
   const [status, setStatus] = useState<"" | "edited" | "saving" | "saved">("");
@@ -116,7 +122,9 @@ function Editor({ homepage, products }: { homepage: Homepage; products: AdminPro
     Boolean(item.from && item.until && item.until < item.from);
 
   const visible = products.filter((p) => p.visible && p.colours.length);
-  const automatic = bannerSlides([], visible)[0];
+  /** What the banner shows by itself while nothing chosen can show. */
+  const automatic = bannerSlides([], visible);
+  const automaticNames = automatic.map((s) => s.product.name).join(", ");
   const showing = items.some((i) => !i.problem);
   const preview = current
     ? {
@@ -127,7 +135,7 @@ function Editor({ homepage, products }: { homepage: Homepage; products: AdminPro
         line: current.item.line ?? current.product.summary,
         theme: current.item.theme,
       }
-    : automatic;
+    : (automatic[picked] ?? automatic[0]);
   const theme = bannerThemes[preview?.theme ?? "navy"];
 
   function edit(change: Partial<Homepage>) {
@@ -141,6 +149,19 @@ function Editor({ homepage, products }: { homepage: Homepage; products: AdminPro
       ),
     });
 
+  /** Turns the automatic products into chosen ones, so they can be changed like any other. */
+  function takeOver() {
+    edit({
+      banner: automatic.map(({ product, theme }) => ({
+        productId: product.id,
+        colourId: null,
+        line: null,
+        theme,
+        from: null,
+        until: null,
+      })),
+    });
+  }
   function addToBanner(productId: string) {
     const used = draft.banner.map((b) => b.theme);
     const free = themeOrder.find((t) => !used.includes(t)) ?? "navy";
@@ -179,10 +200,17 @@ function Editor({ homepage, products }: { homepage: Homepage; products: AdminPro
     }
   }
 
+  const names = (list: AdminProduct[]) => list.map((p) => p.name).join(", ");
+  /** What the rows that fill themselves show now. */
+  const filled: Partial<Record<HomeSection, string>> = {
+    arrivals: names(newArrivals(visible)),
+    offers: names(onOffer(visible)),
+  };
   /** A section can be switched on and still have nothing to show. */
   const emptySection: Partial<Record<HomeSection, string | false>> = {
     featured: !draft.featured.length && "Choose products first",
-    offers: !visible.some((p) => p.isOffer && canOrder(p)) && "No offers right now",
+    offers: !filled.offers && "No offers right now",
+    branches: !branches.some((b) => b.active) && "No branches are switched on",
     brands:
       new Set(visible.flatMap((p) => p.brand?.slug ?? [])).size < 2 &&
       "Needs products from 2 brands",
@@ -237,9 +265,39 @@ function Editor({ homepage, products }: { homepage: Homepage; products: AdminPro
           <p className="hint" style={{ marginTop: 14 }}>
             {items.length
               ? "None of these can show today, so shoppers see "
-              : "You haven’t chosen any products yet, so shoppers see "}
-            {automatic ? "your newest phones." : "only the headline."}
+              : "You haven’t chosen any products, so shoppers see "}
+            {!automatic.length
+              ? "only the headline."
+              : items.length
+                ? `your newest phones: ${automaticNames}.`
+                : "your newest phones. They change by themselves when you add a phone."}
           </p>
+        )}
+        {!items.length && automatic.length > 0 && (
+          <>
+            <div
+              className="slots"
+              role="group"
+              aria-label="Products in the banner, added automatically"
+              style={{ marginTop: 18 }}
+            >
+              {automatic.map(({ product, photo, theme: key }, i) => (
+                <Slot
+                  key={product.id}
+                  name={product.name}
+                  note="Added automatically"
+                  photo={photo}
+                  theme={key}
+                  on={product === preview?.product}
+                  onClick={() => setPicked(i)}
+                />
+              ))}
+            </div>
+            <button type="button" className="btn sec2" style={{ marginTop: 18 }} onClick={takeOver}>
+              <Icon name="edit" size={18} />
+              Edit {automatic.length > 1 ? "these products" : "this product"}
+            </button>
+          </>
         )}
         {items.length > 0 && (
           <div
@@ -249,29 +307,15 @@ function Editor({ homepage, products }: { homepage: Homepage; products: AdminPro
             style={{ marginTop: 18 }}
           >
             {items.map(({ item, product, problem }, i) => (
-              <button
+              <Slot
                 key={product.id}
-                type="button"
-                className={product === current.product ? "slot on" : "slot"}
-                style={{
-                  background: bannerThemes[item.theme].background,
-                  color: bannerThemes[item.theme].text,
-                }}
-                aria-pressed={product === current.product}
+                name={product.name}
+                note={problem ?? positions[i]}
+                photo={product.colours.length ? bannerPhoto(product, item.colourId) : null}
+                theme={item.theme}
+                on={product === current.product}
                 onClick={() => setPicked(i)}
-              >
-                {product.colours.length ? (
-                  <Pic src={bannerPhoto(product, item.colourId)} eager />
-                ) : (
-                  <span />
-                )}
-                <span style={{ minWidth: 0 }}>
-                  <b style={{ display: "block", fontSize: 16, overflowWrap: "anywhere" }}>
-                    {product.name}
-                  </b>
-                  <span className="sm">{problem ?? positions[i]}</span>
-                </span>
-              </button>
+              />
             ))}
           </div>
         )}
@@ -282,6 +326,12 @@ function Editor({ homepage, products }: { homepage: Homepage; products: AdminPro
             products={visible.filter((p) => canFeature(p) && !items.some((i) => i.product === p))}
             onAdd={addToBanner}
           />
+        )}
+        {!items.length && automatic.length > 0 && (
+          <p className="hint" style={{ marginTop: 10 }}>
+            If you add a product here, only the products you add will show. To keep the ones above
+            too, choose “Edit {automatic.length > 1 ? "these products" : "this product"}” first.
+          </p>
         )}
       </section>
 
@@ -361,9 +411,9 @@ function Editor({ homepage, products }: { homepage: Homepage; products: AdminPro
                   >
                     <span>
                       <b style={{ fontWeight: 600 }}>{homeSections[key]}</b>
-                      {on && emptySection[key] && (
+                      {on && (emptySection[key] || filled[key]) && (
                         <span className="sm mut" style={{ display: "block" }}>
-                          {emptySection[key]}
+                          {emptySection[key] || `Showing ${filled[key]}`}
                         </span>
                       )}
                     </span>
@@ -389,6 +439,39 @@ function Editor({ homepage, products }: { homepage: Homepage; products: AdminPro
         </aside>
       </div>
     </div>
+  );
+}
+
+/** One product in the banner. Choosing it shows it in the preview above. */
+function Slot({
+  name,
+  note,
+  photo,
+  theme,
+  on,
+  onClick,
+}: {
+  name: string;
+  note: string;
+  photo: string | null;
+  theme: BannerTheme;
+  on: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={on ? "slot on" : "slot"}
+      style={{ background: bannerThemes[theme].background, color: bannerThemes[theme].text }}
+      aria-pressed={on}
+      onClick={onClick}
+    >
+      {photo ? <Pic src={photo} eager /> : <span />}
+      <span style={{ minWidth: 0 }}>
+        <b style={{ display: "block", fontSize: 16, overflowWrap: "anywhere" }}>{name}</b>
+        <span className="sm">{note}</span>
+      </span>
+    </button>
   );
 }
 

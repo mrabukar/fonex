@@ -54,6 +54,7 @@ export const homeSections: Record<HomeSection, string> = {
   featured: "Featured products",
   arrivals: "New arrivals",
   offers: "Offers",
+  branches: "Find Fonex near you",
   brands: "Shop by brand",
 };
 
@@ -101,3 +102,10 @@ export function bannerSlides(
       theme: themeOrder[i],
     }));
 }
+
+const ROW = 4;
+
+/** The rows that fill themselves. The list must have the newest product first. */
+export const newArrivals = <T extends ShopProduct>(products: T[]) => products.slice(0, ROW);
+export const onOffer = <T extends ShopProduct>(products: T[]) =>
+  products.filter((p) => p.isOffer && canOrder(p)).slice(0, ROW);

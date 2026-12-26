@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ShopProduct, ShopStock } from "@fonex/shared";
@@ -10,7 +10,7 @@ import { Overlay } from "@/components/fx/overlay";
 import { LoadFailed } from "@/components/shop/load-failed";
 import { ProductCard } from "@/components/shop/product-card";
 import { useShop } from "@/components/shop/shop-data";
-import { cheapest, stockText } from "@/lib/catalogue";
+import { cheapest, isAt, stockText } from "@/lib/catalogue";
 import { plural } from "@/lib/format";
 import { QuickLook } from "./quick-look";
 
@@ -52,14 +52,27 @@ type ListFilter = "brand" | "stock";
 export function Catalogue() {
   const params = useSearchParams();
   const pathname = usePathname();
-  const { products, categories, failed } = useShop();
+  const { products, categories, branches, failed } = useShop();
   const [quickLook, setQuickLook] = useState<ShopProduct | null>(null);
   const [sheet, setSheet] = useState(false);
+  const results = useRef<HTMLDivElement>(null);
+  const filters = params.toString();
+  const shownFor = useRef(filters);
+
+  // The filters stay in view far down the list, so a change goes back to the first match.
+  useEffect(() => {
+    if (shownFor.current === filters) return;
+    shownFor.current = filters;
+    if (results.current && results.current.getBoundingClientRect().top < 0)
+      results.current.scrollIntoView({ block: "start" });
+  }, [filters]);
 
   const category = params.get("category") ?? "";
   const tier = params.get("tier") ?? "";
   const offers = params.get("offers") === "1";
   const q = params.get("q") ?? "";
+  // A link to a branch that has closed shows the whole shop.
+  const branch = branches.find((b) => b.id === params.get("branch"));
   const sort = sorts[params.get("sort") ?? ""] ? params.get("sort")! : "newest";
   const min = Number(params.get("min")) || 0;
   const max = Number(params.get("max")) || Infinity;
@@ -97,6 +110,7 @@ export function Catalogue() {
         (!category || p.category.slug === category) &&
         (!tier || p.tier === tier) &&
         (!offers || p.isOffer) &&
+        (!branch || isAt(p, branch.id)) &&
         (!picked.brand.length || picked.brand.includes(p.brand?.name ?? "")) &&
         (!picked.stock.length || picked.stock.includes(p.stock)) &&
         ((min === 0 && max === Infinity) ||
@@ -129,6 +143,7 @@ export function Catalogue() {
   ];
 
   const applied = [
+    ...(branch ? [{ label: `At ${branch.name}`, remove: () => set("branch", "") }] : []),
     ...(tier in tiers
       ? [
           {
@@ -167,7 +182,13 @@ export function Catalogue() {
       </div>
     );
 
-  const heading = category ? name(category) || "Shop" : offers ? "Offers" : "Shop everything";
+  const heading = category
+    ? name(category) || "Shop"
+    : offers
+      ? "Offers"
+      : branch
+        ? `At ${branch.name}, ${branch.city}`
+        : "Shop everything";
   const count = plural(list.length, "product");
   const priceFields = (
     <div className="row" style={{ gap: 8 }}>
@@ -238,7 +259,7 @@ export function Catalogue() {
           </button>
         ))}
       </div>
-      <div className="catl">
+      <div className="catl" ref={results}>
         <aside className="side-f" aria-label="Filters">
           <div className="row between" style={{ minHeight: 44, marginBottom: 12 }}>
             <h2 className="h4">Filters</h2>
@@ -275,7 +296,7 @@ export function Catalogue() {
           </div>
         </aside>
         <div>
-          <div className="row between" style={{ marginBottom: 22, minHeight: 48 }}>
+          <div className="row between list-bar">
             <span className="b no-tm" role="status">
               {count}
             </span>

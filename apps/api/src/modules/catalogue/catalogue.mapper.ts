@@ -22,7 +22,9 @@ export const productInclude = {
   },
   sizes: { orderBy: byPosition },
   variants: { orderBy: { id: 'asc' } },
-  branches: { select: { branchId: true } },
+  branches: {
+    select: { branchId: true, branch: { select: { active: true } } },
+  },
 } satisfies Prisma.ProductInclude;
 
 /** Lists each public field by name, like the products below. */
@@ -132,6 +134,9 @@ export function toShopProduct(row: ProductRow): ShopProduct {
       ? p.sizes.map((s) => ({ ...s, priceCents: null, oldPriceCents: null }))
       : p.sizes,
     variants,
+    branchIds: row.branches
+      .filter((b) => b.branch.active)
+      .map((b) => b.branchId),
     createdAt: p.createdAt,
   };
 }

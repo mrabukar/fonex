@@ -12,7 +12,7 @@ export const week = [
 ];
 
 /** "08:30" as "8:30 am". */
-function clock(time: string) {
+export function clock(time: string) {
   const [hours, minutes] = time.split(":");
   const hour = Number(hours);
   return `${hour % 12 || 12}${minutes === "00" ? "" : `:${minutes}`} ${hour < 12 ? "am" : "pm"}`;
@@ -37,14 +37,16 @@ export function hoursText(branch: Pick<AdminBranch, "openDays" | "opensAt" | "cl
   return `${days}, ${clock(opensAt)} to ${clock(closesAt)}`;
 }
 
+/** Somalia is three hours ahead of UTC all year, so the UTC parts of this are the time there. */
+export const inSomalia = (now: Date) => new Date(now.getTime() + 3 * 3_600_000);
+
 /** "Open now, until 9 pm" or "Closed now, opens Saturday at 8 am". Hours are Mogadishu time. */
 export function openText(
   { openDays, opensAt, closesAt }: Pick<AdminBranch, "openDays" | "opensAt" | "closesAt">,
   now: Date,
 ) {
   if (!openDays.length || !opensAt || !closesAt) return null;
-  // Somalia is three hours ahead of UTC all year.
-  const there = new Date(now.getTime() + 3 * 3_600_000);
+  const there = inSomalia(now);
   const today = there.getUTCDay();
   const time = there.toISOString().slice(11, 16);
   if (openDays.includes(today) && time >= opensAt && time < closesAt)
@@ -69,3 +71,16 @@ export const mapLink = (latitude: number, longitude: number) =>
 
 export const directionsLink = (latitude: number, longitude: number) =>
   `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`;
+
+/** A straight line over the ground. The road is longer. */
+export function kmBetween([lat1, lng1]: [number, number], [lat2, lng2]: [number, number]) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((lat2 - lat1) * rad) / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lng2 - lng1) * rad) / 2) ** 2;
+  return 12_742 * Math.asin(Math.sqrt(h));
+}
+
+/** A WhatsApp chat with a branch. Its number always has the country code. */
+export const whatsAppLink = (number: string, message: string) =>
+  `https://wa.me/${number.replace(/\D/g, "")}?text=${encodeURIComponent(message)}`;

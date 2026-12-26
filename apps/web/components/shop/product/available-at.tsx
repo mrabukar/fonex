@@ -1,27 +1,13 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { ShopBranch } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { directionsLink, hoursText, openText } from "@/lib/branches";
 import { plural } from "@/lib/format";
+import { useNow } from "@/lib/use-now";
 
 const FEW = 3;
-const MINUTE = 60_000;
-
-const everyMinute = (tick: () => void) => {
-  const timer = setInterval(tick, MINUTE / 2);
-  return () => clearInterval(timer);
-};
-/** The current minute, or null on the server, which can't know when the page will be read. */
-function useNow() {
-  const minute = useSyncExternalStore(
-    everyMinute,
-    () => Math.floor(Date.now() / MINUTE),
-    () => null,
-  );
-  return minute === null ? null : new Date(minute * MINUTE);
-}
 
 /** The branches where a shopper can see this product today. */
 export function AvailableAt({ name, branches }: { name: string; branches: ShopBranch[] }) {

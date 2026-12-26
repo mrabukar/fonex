@@ -4,7 +4,14 @@ export const MAX_BANNER = 3;
 export const MAX_FEATURED = 8;
 export const DEFAULT_HEADLINE = "The right device, the right price.";
 
-export const homeSectionValues = ["categories", "featured", "arrivals", "offers", "brands"] as const;
+export const homeSectionValues = [
+  "categories",
+  "featured",
+  "arrivals",
+  "offers",
+  "branches",
+  "brands",
+] as const;
 export const bannerThemeValues = ["navy", "green", "amber", "ink"] as const;
 
 const optionalText = (max: number) =>
