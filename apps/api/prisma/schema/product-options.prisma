@@ -1,15 +1,16 @@
 model ProductColour {
-  id        String           @id @default(cuid())
-  productId String
-  product   Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
-  name      String
+  id            String           @id @default(cuid())
+  productId     String
+  product       Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name          String
   /// Any CSS background, so two-tone colours work too.
-  swatch    String
+  swatch        String
   /// Background behind the photo.
-  tile      String?
-  position  Int              @default(0)
-  images    ProductImage[]
-  variants  ProductVariant[]
+  tile          String?
+  position      Int              @default(0)
+  images        ProductImage[]
+  variants      ProductVariant[]
+  homepagePicks HomepagePick[]
 
   @@unique([productId, name])
   @@unique([id, productId])

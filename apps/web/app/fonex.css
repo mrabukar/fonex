@@ -946,7 +946,7 @@
   position: relative;
   height: 540px;
   width: auto;
-  max-width: none;
+  max-width: 100%;
   object-fit: contain;
   filter: drop-shadow(0 40px 40px rgba(0, 0, 0, 0.28));
   animation: rise 0.7s var(--ease);
@@ -998,7 +998,19 @@
 }
 .cat img {
   position: absolute;
+  right: 5%;
+  bottom: 5%;
+  height: 76%;
+  max-width: 58%;
+  object-fit: contain;
+  object-position: right bottom;
   transition: transform 0.6s var(--ease);
+}
+.cat.c-a img {
+  height: 70%;
+}
+.cat.c-c img {
+  height: 66%;
 }
 .cat:hover img {
   transform: translateY(-8px);
@@ -1042,18 +1054,8 @@
 .c-c {
   grid-column: span 3;
 }
-.best {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  gap: 24px 56px;
-}
-.brow {
-  display: grid;
-  grid-template-columns: 28px 92px minmax(0, 1fr) auto;
-  gap: 18px;
-  align-items: center;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
+.c-d {
+  grid-column: span 7;
 }
 .thumb {
   width: 92px;
@@ -1129,9 +1131,6 @@
   .sec {
     padding-block: 42px;
   }
-  .fans img {
-    max-height: 280px;
-  }
   .h1 {
     font-size: 46px;
   }
@@ -1183,14 +1182,15 @@
     grid-row: span 2;
   }
   .c-b,
-  .c-c {
+  .c-c,
+  .c-d {
     grid-column: span 6;
+  }
+  .c-c ~ .c-d {
+    grid-column: span 12;
   }
   .c-a ~ .c-w {
     grid-column: span 6;
-  }
-  .best {
-    grid-template-columns: 1fr;
   }
   .why {
     grid-template-columns: 1fr;
@@ -1218,12 +1218,6 @@
   }
   .sec {
     padding-block: 28px;
-  }
-  .fans img:first-child {
-    max-height: 170px;
-  }
-  .fans img {
-    max-height: 220px;
   }
   .fx .btn:not(.s) {
     padding: 0 20px;
@@ -1337,7 +1331,8 @@
   }
   .cat.c-b img,
   .cat.c-c img {
-    max-height: 66%;
+    max-width: 80%;
+    max-height: 62%;
   }
   .cat.c-a h3 {
     font-size: 26px;
@@ -1355,8 +1350,12 @@
   .fx .brands .logo b {
     font-size: 21px !important;
   }
-  .c-a {
+  .c-a,
+  .c-d,
+  .c-c ~ .c-d {
     grid-column: span 2;
+  }
+  .c-a {
     grid-row: span 1;
   }
   .c-b,
@@ -1374,10 +1373,6 @@
   }
   .cat h3 {
     font-size: 18px;
-  }
-  .brow {
-    grid-template-columns: 18px 76px minmax(0, 1fr) auto;
-    gap: 12px;
   }
   .thumb {
     width: 76px;
@@ -2494,6 +2489,17 @@
   height: 76px;
   width: 62px;
   object-fit: contain;
+}
+.fx .bphoto {
+  width: 68px;
+  height: 68px;
+  border-radius: 12px;
+  padding: 6px;
+}
+.fx .bphoto.on {
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 4px var(--navy);
 }
 .prev {
   border-radius: 18px;

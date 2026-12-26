@@ -1,38 +1,4 @@
-import type { Article, Homepage } from "./types";
-
-export const sampleHomepage: Homepage = {
-  headline: "The right device, the right price.",
-  slides: [
-    {
-      id: "s1",
-      productId: "kxd-a5",
-      line: "A 6.88-inch HD screen, a 50MP camera and a 5000mAh battery.",
-      image: "/shop/a5-orange.webp",
-      theme: "navy",
-      from: "",
-      until: "",
-    },
-    {
-      id: "s2",
-      productId: "kxd-15c",
-      line: "Black, purple or mint green, with a battery rated at 5000mAh.",
-      image: "/shop/15c.webp",
-      theme: "green",
-      from: "",
-      until: "",
-    },
-    {
-      id: "s3",
-      productId: "kxd-a17-plus",
-      line: "A 6.6-inch HD screen with 50MP and 8MP cameras.",
-      image: "/shop/a17-white.webp",
-      theme: "amber",
-      from: "",
-      until: "",
-    },
-  ],
-  hidden: [],
-};
+import type { Article } from "./types";
 
 // Sample articles, to show the layout.
 export const sampleArticles: Article[] = [

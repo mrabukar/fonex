@@ -48,6 +48,7 @@ model Product {
   updatedAt      DateTime            @updatedAt
   enquiries      ContactSubmission[]
   homepageSlides HomepageSlide[]
+  homepagePicks  HomepagePick[]
   colours        ProductColour[]
   sizes          ProductSize[]
   variants       ProductVariant[]

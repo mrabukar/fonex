@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { connection } from "next/server";
-import type { ShopListItem, ShopProduct, ShopProductDetails } from "@fonex/shared";
+import type { ShopHomepage, ShopListItem, ShopProduct, ShopProductDetails } from "@fonex/shared";
 import { ApiError, apiClient, fetchAllPages } from "./api-client";
 
 export type ShopCategory = Pick<ShopListItem, "id" | "name" | "slug" | "imageUrl" | "tile">;
@@ -40,3 +40,14 @@ export const loadProduct = cache(async (slug: string) => {
     throw err;
   }
 });
+
+/** What staff chose for the homepage. Without it, the page fills itself from the products. */
+export async function loadHomepage(): Promise<ShopHomepage> {
+  await connection();
+  try {
+    return await apiClient.get<ShopHomepage>("/api/homepage");
+  } catch (err) {
+    console.error("The homepage choices didn't load", err);
+    return { headline: null, hidden: [], banner: [], featured: [] };
+  }
+}

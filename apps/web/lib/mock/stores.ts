@@ -1,6 +1,6 @@
 import { createStore } from "./create-store";
 import { sampleCategories, sampleProducts } from "./catalogue";
-import { sampleArticles, sampleHomepage } from "./content";
+import { sampleArticles } from "./content";
 import { sampleEnquiries } from "./enquiries";
 import { sampleOrders, sampleShopper } from "./orders";
 import type {
@@ -8,7 +8,6 @@ import type {
   CartLine,
   Category,
   Enquiry,
-  Homepage,
   Order,
   OrderItem,
   OrderStage,
@@ -22,7 +21,6 @@ const categories = createStore<Category[]>("categories", sampleCategories);
 const orders = createStore<Order[]>("orders", sampleOrders);
 const enquiries = createStore<Enquiry[]>("enquiries", sampleEnquiries);
 const articles = createStore<Article[]>("articles", sampleArticles);
-const homepage = createStore<Homepage>("homepage", sampleHomepage);
 const cart = createStore<CartLine[]>("cart", []);
 const wishlist = createStore<string[]>("wishlist", []);
 // Empty on purpose: no invented reviews.
@@ -34,7 +32,6 @@ export const useCategories = categories.use;
 export const useOrders = orders.use;
 export const useEnquiries = enquiries.use;
 export const useArticles = articles.use;
-export const useHomepage = homepage.use;
 export const useCart = cart.use;
 export const useWishlist = wishlist.use;
 export const useReviews = reviews.use;
@@ -297,7 +294,7 @@ export function setEnquiryAnswered(id: string, answered: boolean) {
   enquiries.set((all) => all.map((e) => (e.id === id ? { ...e, answered } : e)));
 }
 
-/* News, homepage and shopper */
+/* News and shopper */
 
 export function saveArticle(article: Article) {
   articles.set((all) =>
@@ -309,10 +306,6 @@ export function saveArticle(article: Article) {
 
 export function deleteArticle(id: string) {
   articles.set((all) => all.filter((a) => a.id !== id));
-}
-
-export function saveHomepage(next: Homepage) {
-  homepage.set(next);
 }
 
 export function updateShopper(change: Partial<Shopper>) {

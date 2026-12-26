@@ -35,7 +35,7 @@ export function LeaveGuard({ active }: { active: boolean }) {
     <Overlay label="Unsaved changes" className="dlg" onClose={() => setTarget("")}>
       <h2 className="h2">Leave without saving?</h2>
       <p className="mut" style={{ margin: "12px 0 22px" }}>
-        Your changes to this product will be lost.
+        Your changes will be lost.
       </p>
       <div className="row wr">
         <button type="button" className="btn pri" onClick={() => setTarget("")}>

@@ -1,238 +1,334 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import {
+  DEFAULT_HEADLINE,
+  homeSectionValues,
+  MAX_BANNER,
+  MAX_FEATURED,
+  type AdminProduct,
+  type BannerItem,
+  type BannerTheme,
+  type Homepage,
+  type HomeSection,
+} from "@fonex/shared";
 import { toast } from "sonner";
 import { Icon } from "@/components/fx/icon";
 import { Orbit } from "@/components/fx/orbit";
 import { Pic } from "@/components/fx/pic";
-import { useHydrated } from "@/lib/mock/create-store";
-import { saveHomepage, useHomepage, useProducts } from "@/lib/mock/stores";
+import { apiClient, fetchAllPages } from "@/lib/api-client";
+import { FALLBACK_TILE } from "@/lib/cart";
+import { canOrder } from "@/lib/catalogue";
+import { date } from "@/lib/format";
 import {
-  heroThemes,
+  bannerPhoto,
+  bannerSlides,
+  bannerThemes,
+  canFeature,
   homeSections,
-  type HeroSlide,
-  type HeroTheme,
-  type Homepage,
-  type HomeSection,
-} from "@/lib/mock/types";
+  themeOrder,
+} from "@/lib/homepage";
 import { MoreNav } from "./console-nav";
-import { PhotoButton } from "./photo-button";
+import { LeaveGuard } from "./leave-guard";
+import { messageOf } from "./message-of";
 
+const PATH = "/api/admin/homepage";
 const positions = ["Shows first", "Second", "Third"];
 
-export function HomepageEditor() {
-  return useHydrated() ? <Editor /> : null;
+/** Dates are whole days in Mogadishu, wherever the admin is. */
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Mogadishu" });
+
+/** Why shoppers don't see this product on the homepage, or null when they do. */
+function whyNotShowing(product: AdminProduct, item?: BannerItem) {
+  if (!product.visible) return "Hidden from the shop";
+  if (!product.colours.length) return "Has no photo";
+  if (!canFeature(product)) return "Out of stock";
+  if (item?.from && item.from > today()) return `Starts ${date(item.from)}`;
+  if (item?.until && item.until < today()) return `Ended ${date(item.until)}`;
+  return null;
 }
 
-function Editor() {
-  const saved = useHomepage();
-  const products = useProducts();
-  const [draft, setDraft] = useState<Homepage>(saved);
-  const [picked, setPicked] = useState(0);
-  const [status, setStatus] = useState("");
+export function HomepageEditor() {
+  const [data, setData] = useState<{ homepage: Homepage; products: AdminProduct[] } | null>(null);
+  const [failed, setFailed] = useState("");
 
-  const slide = draft.slides[picked];
-  const theme = heroThemes[slide.theme];
-  const nameOf = (s: HeroSlide) =>
-    products.find((p) => p.id === s.productId)?.name ?? "Deleted product";
-  const datesWrong = Boolean(slide.from && slide.until && slide.until < slide.from);
+  const load = useCallback(async () => {
+    try {
+      const [homepage, products] = await Promise.all([
+        apiClient.get<Homepage>(PATH),
+        fetchAllPages<AdminProduct>("/api/admin/products", {}),
+      ]);
+      setData({
+        homepage,
+        products: products
+          // Shoppers never see a colour without a photo.
+          .map((p) => ({ ...p, colours: p.colours.filter((c) => c.images.length) }))
+          .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)),
+      });
+      setFailed("");
+    } catch (err) {
+      setFailed(messageOf(err, "The homepage didn’t load. Check your connection and try again."));
+    }
+  }, []);
 
-  function edit(change: Partial<Homepage>) {
-    setDraft({ ...draft, ...change });
-    setStatus("Not saved yet");
-  }
-  const editSlide = (change: Partial<HeroSlide>) =>
-    edit({ slides: draft.slides.map((s, i) => (i === picked ? { ...s, ...change } : s)) });
-  function move(by: -1 | 1) {
-    const to = picked + by;
-    const slides = [...draft.slides];
-    [slides[picked], slides[to]] = [slides[to], slides[picked]];
-    edit({ slides });
-    setPicked(to);
-  }
+  useEffect(() => {
+    // State is only set after the request comes back.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
 
+  if (data) return <Editor {...data} />;
   return (
     <>
       <MoreNav />
       <div className="ahd">
         <h1 className="h1">Homepage</h1>
+      </div>
+      {failed ? (
+        <div className="row wr" role="alert">
+          <p className="hint e">{failed}</p>
+          <button type="button" className="btn sec2 s" onClick={() => void load()}>
+            Try again
+          </button>
+        </div>
+      ) : (
+        <p className="mut" role="status">
+          Loading the homepage…
+        </p>
+      )}
+    </>
+  );
+}
+
+function Editor({ homepage, products }: { homepage: Homepage; products: AdminProduct[] }) {
+  const [draft, setDraft] = useState(homepage);
+  const [picked, setPicked] = useState(0);
+  const [status, setStatus] = useState<"" | "edited" | "saving" | "saved">("");
+
+  const productOf = (id: string) => products.find((p) => p.id === id);
+  const items = draft.banner.flatMap((item) => {
+    const product = productOf(item.productId);
+    return product ? [{ item, product, problem: whyNotShowing(product, item) }] : [];
+  });
+  const current = items[picked] ?? items[0];
+  const datesWrong = (item: BannerItem) =>
+    Boolean(item.from && item.until && item.until < item.from);
+
+  const visible = products.filter((p) => p.visible && p.colours.length);
+  const automatic = bannerSlides([], visible)[0];
+  const showing = items.some((i) => !i.problem);
+  const preview = current
+    ? {
+        product: current.product,
+        photo: current.product.colours.length
+          ? bannerPhoto(current.product, current.item.colourId)
+          : null,
+        line: current.item.line ?? current.product.summary,
+        theme: current.item.theme,
+      }
+    : automatic;
+  const theme = bannerThemes[preview?.theme ?? "navy"];
+
+  function edit(change: Partial<Homepage>) {
+    setDraft((d) => ({ ...d, ...change }));
+    setStatus("edited");
+  }
+  const editItem = (change: Partial<BannerItem>) =>
+    edit({
+      banner: draft.banner.map((b) =>
+        b.productId === current.product.id ? { ...b, ...change } : b,
+      ),
+    });
+
+  function addToBanner(productId: string) {
+    const used = draft.banner.map((b) => b.theme);
+    const free = themeOrder.find((t) => !used.includes(t)) ?? "navy";
+    edit({
+      banner: [
+        ...draft.banner,
+        { productId, colourId: null, line: null, theme: free, from: null, until: null },
+      ],
+    });
+    setPicked(draft.banner.length);
+  }
+  function moveItem(by: -1 | 1) {
+    edit({ banner: swap(draft.banner, picked, by) });
+    setPicked(picked + by);
+  }
+  function removeItem() {
+    edit({ banner: draft.banner.filter((b) => b.productId !== current.product.id) });
+    setPicked(Math.max(0, picked - 1));
+  }
+
+  async function save() {
+    const wrong = items.findIndex(({ item }) => datesWrong(item));
+    if (wrong !== -1) {
+      setPicked(wrong);
+      toast.error(`Check the dates of ${items[wrong].product.name}.`);
+      return;
+    }
+    setStatus("saving");
+    try {
+      setDraft(await apiClient.put<Homepage>(PATH, draft));
+      setStatus("saved");
+      toast.success("Homepage saved");
+    } catch (err) {
+      setStatus("edited");
+      toast.error(messageOf(err, "The homepage wasn’t saved. Try again."));
+    }
+  }
+
+  /** A section can be switched on and still have nothing to show. */
+  const emptySection: Partial<Record<HomeSection, string | false>> = {
+    featured: !draft.featured.length && "Choose products first",
+    offers: !visible.some((p) => p.isOffer && canOrder(p)) && "No offers right now",
+    brands:
+      new Set(visible.flatMap((p) => p.brand?.slug ?? [])).size < 2 &&
+      "Needs products from 2 brands",
+  };
+
+  return (
+    <div inert={status === "saving"}>
+      <LeaveGuard active={status === "edited"} />
+      <MoreNav />
+      <div className="ahd">
+        <h1 className="h1">Homepage</h1>
         <div className="row">
           <span className="sm mut no-m" role="status">
-            {status}
+            {status === "edited" ? "Not saved yet" : status === "saved" ? "Saved" : ""}
           </span>
           <Link href="/" className="btn sec2">
             <Icon name="ext" size={18} />
             View
           </Link>
-          <button
-            type="button"
-            className="btn pri"
-            onClick={() => {
-              saveHomepage({ ...draft, headline: draft.headline.trim() || saved.headline });
-              setStatus("Saved");
-              toast.success("Homepage saved");
-            }}
-          >
-            <span>
-              Save<span className="no-m"> changes</span>
-            </span>
+          <button type="button" className="btn pri" onClick={() => void save()}>
+            {status === "saving" ? (
+              "Saving…"
+            ) : (
+              <span>
+                Save<span className="no-m"> changes</span>
+              </span>
+            )}
           </button>
         </div>
       </div>
 
-      <section className="ablk">
-        <div
-          className="prev"
-          style={{ background: theme.background, color: theme.text, marginBottom: 18 }}
-        >
+      <section className="ablk" aria-label="Banner">
+        <div className="prev" style={{ background: theme.background, color: theme.text }}>
           <Orbit style={{ color: theme.orbit, left: "74%" }} />
           <div style={{ position: "relative" }}>
             <p className="disp" style={{ fontSize: "clamp(28px, 3.2vw, 44px)", lineHeight: 1.04 }}>
-              {draft.headline}
+              {draft.headline?.trim() || DEFAULT_HEADLINE}
             </p>
-            <p style={{ margin: "14px 0 0", maxWidth: 340 }}>
-              <b>{nameOf(slide)}.</b> {slide.line}
-            </p>
+            {preview && (
+              <p style={{ margin: "14px 0 0", maxWidth: 340 }}>
+                <b>{preview.product.name}.</b> {preview.line}
+              </p>
+            )}
           </div>
           <div className="im">
-            <Pic src={slide.image} alt={nameOf(slide)} eager />
+            {preview?.photo && (
+              <Pic key={preview.photo} src={preview.photo} alt={preview.product.name} eager />
+            )}
           </div>
         </div>
-        <div className="slots" role="group" aria-label="Featured phones">
-          {draft.slides.map((s, i) => (
-            <button
-              key={s.id}
-              type="button"
-              className={i === picked ? "slot on" : "slot"}
-              style={{
-                background: heroThemes[s.theme].background,
-                color: heroThemes[s.theme].text,
-              }}
-              aria-pressed={i === picked}
-              onClick={() => setPicked(i)}
-            >
-              <Pic src={s.image} eager />
-              <span>
-                <b style={{ display: "block", fontSize: 16 }}>{nameOf(s)}</b>
-                <span className="sm">{positions[i]}</span>
-              </span>
-            </button>
-          ))}
-        </div>
+        {!showing && (
+          <p className="hint" style={{ marginTop: 14 }}>
+            {items.length
+              ? "None of these can show today, so shoppers see "
+              : "You haven’t chosen any products yet, so shoppers see "}
+            {automatic ? "your newest phones." : "only the headline."}
+          </p>
+        )}
+        {items.length > 0 && (
+          <div
+            className="slots"
+            role="group"
+            aria-label="Products in the banner"
+            style={{ marginTop: 18 }}
+          >
+            {items.map(({ item, product, problem }, i) => (
+              <button
+                key={product.id}
+                type="button"
+                className={product === current.product ? "slot on" : "slot"}
+                style={{
+                  background: bannerThemes[item.theme].background,
+                  color: bannerThemes[item.theme].text,
+                }}
+                aria-pressed={product === current.product}
+                onClick={() => setPicked(i)}
+              >
+                {product.colours.length ? (
+                  <Pic src={bannerPhoto(product, item.colourId)} eager />
+                ) : (
+                  <span />
+                )}
+                <span style={{ minWidth: 0 }}>
+                  <b style={{ display: "block", fontSize: 16, overflowWrap: "anywhere" }}>
+                    {product.name}
+                  </b>
+                  <span className="sm">{problem ?? positions[i]}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {items.length < MAX_BANNER && (
+          <ProductPicker
+            id="add-banner"
+            label="Add a product to the banner"
+            products={visible.filter((p) => canFeature(p) && !items.some((i) => i.product === p))}
+            onAdd={addToBanner}
+          />
+        )}
       </section>
 
       <div className="acol">
-        <section className="ablk">
-          <h2 className="h2" style={{ marginBottom: 18 }}>
-            Edit {nameOf(slide)}
-          </h2>
-          <div className="stack" style={{ gap: 18 }}>
-            <div className="g2">
-              <div className="fld">
-                <label htmlFor="slide-product">Product it opens</label>
-                <select
-                  id="slide-product"
-                  className="in"
-                  value={slide.productId}
-                  onChange={(e) => {
-                    const product = products.find((p) => p.id === e.target.value)!;
-                    editSlide({
-                      productId: product.id,
-                      line: product.description,
-                      image: product.colours.find((c) => c.image)!.image,
-                    });
-                  }}
-                >
-                  {!products.some((p) => p.id === slide.productId) && (
-                    <option value={slide.productId}>Choose a product</option>
-                  )}
-                  {products
-                    .filter((p) => p.visible && p.colours.some((c) => c.image))
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div className="fld">
-                <span className="lab">Background</span>
-                <div className="row" style={{ minHeight: 44, gap: 12 }}>
-                  {(Object.keys(heroThemes) as HeroTheme[]).map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className={slide.theme === key ? "sw l on" : "sw l"}
-                      style={{ background: heroThemes[key].background }}
-                      aria-label={heroThemes[key].name}
-                      aria-pressed={slide.theme === key}
-                      onClick={() => editSlide({ theme: key })}
-                    />
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="fld">
-              <label htmlFor="slide-line">Line under the headline</label>
-              <input
-                id="slide-line"
-                className="in"
-                value={slide.line}
-                onChange={(e) => editSlide({ line: e.target.value })}
+        <div>
+          {current && (
+            <section className="ablk">
+              <h2 className="h2" style={{ marginBottom: 18 }}>
+                {current.product.name} in the banner
+              </h2>
+              <BannerItemForm
+                key={current.product.id}
+                item={current.item}
+                product={current.product}
+                datesWrong={datesWrong(current.item)}
+                onEdit={editItem}
               />
-            </div>
-            <div className="g2">
-              <div className="fld">
-                <label htmlFor="slide-from">Show from</label>
-                <input
-                  id="slide-from"
-                  className="in"
-                  type="date"
-                  value={slide.from}
-                  onChange={(e) => editSlide({ from: e.target.value })}
-                />
+              <div className="row wr" style={{ marginTop: 18 }}>
+                <button
+                  type="button"
+                  className="btn sec2 s"
+                  disabled={current === items[0]}
+                  onClick={() => moveItem(-1)}
+                >
+                  Move earlier
+                </button>
+                <button
+                  type="button"
+                  className="btn sec2 s"
+                  disabled={current === items.at(-1)}
+                  onClick={() => moveItem(1)}
+                >
+                  Move later
+                </button>
+                <button type="button" className="btn sec2 s" onClick={removeItem}>
+                  <Icon name="trash" size={17} />
+                  Take out of the banner
+                </button>
               </div>
-              <div className="fld">
-                <label htmlFor="slide-until">Until</label>
-                <input
-                  id="slide-until"
-                  className={datesWrong ? "in err" : "in"}
-                  type="date"
-                  value={slide.until}
-                  onChange={(e) => editSlide({ until: e.target.value })}
-                />
-              </div>
-            </div>
-            <p className={datesWrong ? "hint e" : "hint"}>
-              {datesWrong
-                ? "The end date is before the start date, so this won’t show."
-                : "Leave both dates empty to keep it up."}
-            </p>
-            <div className="row wr">
-              <button
-                type="button"
-                className="btn sec2 s"
-                disabled={picked === 0}
-                onClick={() => move(-1)}
-              >
-                Move earlier
-              </button>
-              <button
-                type="button"
-                className="btn sec2 s"
-                disabled={picked === draft.slides.length - 1}
-                onClick={() => move(1)}
-              >
-                Move later
-              </button>
-              <PhotoButton className="btn sec2 s" onPick={([image]) => editSlide({ image })}>
-                <Icon name="image" size={17} />
-                Replace photo
-              </PhotoButton>
-            </div>
-          </div>
-        </section>
+            </section>
+          )}
+          <Featured
+            ids={draft.featured}
+            products={products}
+            onChange={(featured) => edit({ featured })}
+          />
+        </div>
         <aside>
           <section className="ablk">
             <h2 className="h2" style={{ marginBottom: 8 }}>
@@ -245,7 +341,8 @@ function Editor() {
               id="headline"
               className="in"
               maxLength={90}
-              value={draft.headline}
+              placeholder={DEFAULT_HEADLINE}
+              value={draft.headline ?? ""}
               onChange={(e) => edit({ headline: e.target.value })}
             />
           </section>
@@ -254,7 +351,7 @@ function Editor() {
               Sections below
             </h2>
             <ul>
-              {(Object.keys(homeSections) as HomeSection[]).map((key) => {
+              {homeSectionValues.map((key) => {
                 const on = !draft.hidden.includes(key);
                 return (
                   <li
@@ -262,7 +359,14 @@ function Editor() {
                     className="ar"
                     style={{ gridTemplateColumns: "minmax(0,1fr) auto", padding: "10px 0" }}
                   >
-                    <span style={{ fontWeight: 600 }}>{homeSections[key]}</span>
+                    <span>
+                      <b style={{ fontWeight: 600 }}>{homeSections[key]}</b>
+                      {on && emptySection[key] && (
+                        <span className="sm mut" style={{ display: "block" }}>
+                          {emptySection[key]}
+                        </span>
+                      )}
+                    </span>
                     <button
                       type="button"
                       className={on ? "tgl on" : "tgl"}
@@ -284,6 +388,237 @@ function Editor() {
           </section>
         </aside>
       </div>
-    </>
+    </div>
   );
+}
+
+function BannerItemForm({
+  item,
+  product,
+  datesWrong,
+  onEdit,
+}: {
+  item: BannerItem;
+  product: AdminProduct;
+  datesWrong: boolean;
+  onEdit: (change: Partial<BannerItem>) => void;
+}) {
+  const shown = product.colours.length ? bannerPhoto(product, item.colourId) : null;
+  return (
+    <div className="stack" style={{ gap: 18 }}>
+      {product.colours.length > 1 && (
+        <div className="fld" role="group" aria-label="Photo">
+          <span className="lab">Photo</span>
+          <div className="row wr" style={{ gap: 12 }}>
+            {product.colours.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={c.images[0] === shown ? "t bphoto on" : "t bphoto"}
+                style={{ background: c.tile ?? FALLBACK_TILE }}
+                aria-label={c.name}
+                title={c.name}
+                aria-pressed={c.images[0] === shown}
+                onClick={() => onEdit({ colourId: c.id })}
+              >
+                <Pic src={c.images[0]} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="fld" role="group" aria-label="Background">
+        <span className="lab">Background</span>
+        <div className="row" style={{ minHeight: 44, gap: 12 }}>
+          {(Object.keys(bannerThemes) as BannerTheme[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              className={item.theme === key ? "sw l on" : "sw l"}
+              style={{ background: bannerThemes[key].background }}
+              aria-label={bannerThemes[key].name}
+              aria-pressed={item.theme === key}
+              onClick={() => onEdit({ theme: key })}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="fld">
+        <label htmlFor="banner-line">Line under the headline</label>
+        <input
+          id="banner-line"
+          className="in"
+          maxLength={160}
+          placeholder={product.summary ?? ""}
+          value={item.line ?? ""}
+          onChange={(e) => onEdit({ line: e.target.value || null })}
+        />
+        <p className="hint">Leave it empty to use the product’s own short line.</p>
+      </div>
+      <div className="g2">
+        <div className="fld">
+          <label htmlFor="banner-from">Show from</label>
+          <input
+            id="banner-from"
+            className="in"
+            type="date"
+            value={item.from ?? ""}
+            onChange={(e) => onEdit({ from: e.target.value || null })}
+          />
+        </div>
+        <div className="fld">
+          <label htmlFor="banner-until">Last day</label>
+          <input
+            id="banner-until"
+            className={datesWrong ? "in err" : "in"}
+            type="date"
+            value={item.until ?? ""}
+            aria-invalid={datesWrong}
+            aria-describedby="banner-dates"
+            onChange={(e) => onEdit({ until: e.target.value || null })}
+          />
+        </div>
+      </div>
+      <p id="banner-dates" className={datesWrong ? "hint e" : "hint"}>
+        {datesWrong
+          ? "The last day is before the first one."
+          : "Leave both dates empty to keep it up."}
+      </p>
+    </div>
+  );
+}
+
+/** The hand-picked row under the banner. */
+function Featured({
+  ids,
+  products,
+  onChange,
+}: {
+  ids: string[];
+  products: AdminProduct[];
+  onChange: (ids: string[]) => void;
+}) {
+  const chosen = ids.flatMap((id) => products.find((p) => p.id === id) ?? []);
+  return (
+    <section className="ablk">
+      <h2 className="h2">Featured products</h2>
+      <p className="mut" style={{ margin: "6px 0 10px" }}>
+        {chosen.length
+          ? "They show in this order, in their own row."
+          : `Choose up to ${MAX_FEATURED} products for their own row. It stays hidden while it’s empty.`}
+      </p>
+      {chosen.map((p, i) => {
+        const problem = whyNotShowing(p);
+        const photo = p.colours[0];
+        return (
+          <div className="ar list-row" key={p.id}>
+            <span className="t" style={{ background: photo?.tile ?? FALLBACK_TILE }}>
+              {photo ? <Pic src={photo.images[0]} /> : <Icon name="box" size={22} />}
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <b className="nm">{p.name}</b>
+              <p className="sm mut">{problem ? `Not showing: ${problem}` : p.category.name}</p>
+            </div>
+            <span className="row moves" style={{ gap: 0 }}>
+              <button
+                type="button"
+                className="ib"
+                aria-label={`Move ${p.name} up`}
+                disabled={i === 0}
+                onClick={() => onChange(swap(ids, i, -1))}
+              >
+                <Icon name="up" size={19} />
+              </button>
+              <button
+                type="button"
+                className="ib"
+                aria-label={`Move ${p.name} down`}
+                disabled={i === chosen.length - 1}
+                onClick={() => onChange(swap(ids, i, 1))}
+              >
+                <Icon name="downArrow" size={19} />
+              </button>
+              <button
+                type="button"
+                className="ib"
+                aria-label={`Take ${p.name} out of the featured products`}
+                onClick={() => onChange(ids.filter((id) => id !== p.id))}
+              >
+                <Icon name="x" size={19} />
+              </button>
+            </span>
+          </div>
+        );
+      })}
+      {chosen.length < MAX_FEATURED && (
+        <ProductPicker
+          id="add-featured"
+          label="Add a featured product"
+          products={products.filter((p) => !whyNotShowing(p) && !ids.includes(p.id))}
+          onAdd={(id) => onChange([...ids, id])}
+        />
+      )}
+    </section>
+  );
+}
+
+function ProductPicker({
+  id,
+  label,
+  products,
+  onAdd,
+}: {
+  id: string;
+  label: string;
+  products: AdminProduct[];
+  onAdd: (productId: string) => void;
+}) {
+  const [value, setValue] = useState("");
+  if (!products.length)
+    return (
+      <p className="hint" style={{ marginTop: 14 }}>
+        No other products can be added. A product needs a photo and must be on sale in the shop.
+      </p>
+    );
+  return (
+    <form
+      className="row"
+      style={{ marginTop: 18, maxWidth: 560 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!value) return;
+        onAdd(value);
+        setValue("");
+      }}
+    >
+      <label className="sr" htmlFor={id}>
+        {label}
+      </label>
+      <select
+        id={id}
+        className="in"
+        style={{ flex: 1, minWidth: 0 }}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      >
+        <option value="">{label}…</option>
+        {[...products]
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+      </select>
+      <button type="submit" className="btn sec2" disabled={!value}>
+        Add
+      </button>
+    </form>
+  );
+}
+
+function swap<T>(list: T[], from: number, by: -1 | 1) {
+  const next = [...list];
+  [next[from], next[from + by]] = [next[from + by], next[from]];
+  return next;
 }
