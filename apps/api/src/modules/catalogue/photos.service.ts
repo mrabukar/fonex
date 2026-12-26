@@ -12,7 +12,7 @@ export class PhotosService {
     private readonly r2: R2Service,
   ) {}
 
-  /** Nothing is saved here. The photo joins a product or category once its upload has worked. */
+  /** Nothing is saved here. The photo joins a product, category or branch once its upload has worked. */
   createUpload(folder: PhotoFolder, contentType: string) {
     return this.r2.createUploadUrl(contentType, folder);
   }
@@ -29,13 +29,15 @@ export class PhotosService {
   async discard(urls: string[]) {
     if (!urls.length) return;
     try {
-      const [images, categories] = await Promise.all([
+      const [images, categories, branches] = await Promise.all([
         this.prisma.productImage.findMany({ where: { url: { in: urls } } }),
         this.prisma.category.findMany({ where: { imageUrl: { in: urls } } }),
+        this.prisma.branch.findMany({ where: { imageUrl: { in: urls } } }),
       ]);
       const used = new Set([
         ...images.map((image) => image.url),
         ...categories.map((category) => category.imageUrl),
+        ...branches.map((branch) => branch.imageUrl),
       ]);
       await Promise.all(
         [...new Set(urls)]

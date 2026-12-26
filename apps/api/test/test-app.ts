@@ -25,7 +25,8 @@ export async function startTestApp() {
   });
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ZodValidationPipe());
-  await app.init();
+  // One port for every request. A new one each time can land on another program's.
+  await app.listen(0, '127.0.0.1');
 
   const as = (cookie: string[]) => {
     const send =

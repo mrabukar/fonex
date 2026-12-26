@@ -20,5 +20,6 @@ import { ShopProductsController } from './shop-products.controller';
     AdminPhotosController,
   ],
   providers: [CatalogueService, ShopListsService, PhotosService, R2Service],
+  exports: [PhotosService],
 })
 export class CatalogueModule {}

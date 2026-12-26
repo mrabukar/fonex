@@ -52,13 +52,14 @@ export function toBlob(canvas: HTMLCanvasElement, type: string, quality?: number
   );
 }
 
-/** The chosen part of the photo, always at the same size. */
+/** The chosen part of the photo, always at the same size. A square, unless told another shape. */
 export async function cropPhoto(
   photo: HTMLCanvasElement,
   area: { x: number; y: number; width: number },
   transparent: boolean,
+  aspect = 1,
 ): Promise<Blob> {
-  const canvas = newCanvas(PHOTO_SIZE, PHOTO_SIZE);
+  const canvas = newCanvas(PHOTO_SIZE, Math.round(PHOTO_SIZE / aspect));
   const context = canvas.getContext("2d")!;
   const scale = PHOTO_SIZE / area.width;
   context.imageSmoothingQuality = "high";

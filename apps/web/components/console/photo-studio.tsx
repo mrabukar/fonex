@@ -11,16 +11,21 @@ import { backgroundOf } from "@/lib/remove-background";
 const START_STRENGTH = 20;
 /** Fewer pixels than this look soft on a product page. */
 const SHARP = 600;
+/** The shape of a photo of a place. */
+const SCENE = 4 / 3;
 
 /** Prepares photos one after another: takes the background away, crops, and makes them one size. */
 export function PhotoStudio({
   photos,
   tile,
+  scene = false,
   onUse,
   onClose,
 }: {
   photos: Blob[];
   tile: string | null;
+  /** For a place instead of a product: a wide photo that keeps its background. */
+  scene?: boolean;
   onUse: (photo: Blob) => void;
   onClose: () => void;
 }) {
@@ -36,6 +41,7 @@ export function PhotoStudio({
           key={at}
           file={photos[at]}
           tile={tile ?? "#F4F6FB"}
+          scene={scene}
           onUse={(photo) => {
             onUse(photo);
             next();
@@ -58,12 +64,14 @@ type View = { canvas: HTMLCanvasElement; url: string; cut: boolean };
 function Photo({
   file,
   tile,
+  scene,
   onUse,
   onSkip,
   skipLabel,
 }: {
   file: Blob;
   tile: string;
+  scene: boolean;
   onUse: (photo: Blob) => void;
   onSkip: () => void;
   skipLabel: string;
@@ -77,6 +85,7 @@ function Photo({
   const [zoom, setZoom] = useState(1);
   const [area, setArea] = useState<Area | null>(null);
   const [saving, setSaving] = useState(false);
+  const aspect = scene ? SCENE : 1;
   const skip = useRef(onSkip);
 
   useEffect(() => {
@@ -89,7 +98,11 @@ function Photo({
       (canvas) => {
         if (left) return;
         const pixels = pixelsOf(canvas);
-        setOpened({ canvas, pixels, background: backgroundOf(pixels) });
+        setOpened({
+          canvas,
+          pixels,
+          background: scene ? { kind: "busy", colour: [] } : backgroundOf(pixels),
+        });
       },
       (err: Error) => {
         if (left) return;
@@ -100,7 +113,7 @@ function Photo({
     return () => {
       left = true;
     };
-  }, [file]);
+  }, [file, scene]);
 
   // Waits for the slider to rest before working the photo out again.
   useEffect(() => {
@@ -131,7 +144,7 @@ function Photo({
   function use() {
     if (!view || !area || saving) return;
     setSaving(true);
-    cropPhoto(view.canvas, area, view.cut).then(onUse, (err: Error) => {
+    cropPhoto(view.canvas, area, view.cut, aspect).then(onUse, (err: Error) => {
       toast.error(err.message);
       setSaving(false);
     });
@@ -140,13 +153,13 @@ function Photo({
   const kind = opened?.background.kind;
   return (
     <>
-      <div className="stage" style={{ background: tile }}>
+      <div className={scene ? "stage scene" : "stage"} style={{ background: tile }}>
         {view ? (
           <Cropper
             image={view.url}
             crop={crop}
             zoom={zoom}
-            aspect={1}
+            aspect={aspect}
             objectFit="cover"
             minZoom={view.cut ? 0.5 : 1}
             maxZoom={3}
@@ -163,7 +176,7 @@ function Photo({
           </p>
         )}
       </div>
-      <p className="hint">Drag to move it. Everything inside the square is kept.</p>
+      <p className="hint">Drag to move it. Everything inside the frame is kept.</p>
 
       <label className="slide">
         <span>Zoom</span>
@@ -210,7 +223,7 @@ function Photo({
       <p className={empty ? "hint e" : "hint"} role="status">
         {empty
           ? "Nothing would be left. Lower the strength."
-          : kind === "busy"
+          : kind === "busy" && !scene
             ? "This background isn’t one plain colour, so it can’t be removed. Shoppers will see it as a box."
             : kind === "plain" && !remove
               ? "Shoppers will see the background as a box."

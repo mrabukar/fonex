@@ -3273,6 +3273,10 @@ a.partner:hover {
   border-radius: 16px;
   overflow: hidden;
 }
+.studio .stage.scene {
+  width: min(100%, 58dvh);
+  aspect-ratio: 4 / 3;
+}
 .studio .hint:empty {
   display: none;
 }
@@ -3303,13 +3307,13 @@ a.partner:hover {
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
-.editor .side {
+.editor :is(.side, .beside) {
   position: sticky;
   top: 90px;
   display: grid;
   gap: 14px;
 }
-.editor .side .abox {
+.editor :is(.side, .beside) .abox {
   margin-top: 12px;
 }
 @media (max-width: 1180px) {
@@ -3317,21 +3321,21 @@ a.partner:hover {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  .editor .side {
+  .editor :is(.side, .beside) {
     position: static;
     grid-template-columns: 280px minmax(0, 1fr);
     gap: 14px 28px;
     align-items: start;
   }
-  .editor .side > .h3 {
+  .editor :is(.side, .beside) > .h3 {
     grid-column: 1 / -1;
   }
-  .editor .side .abox {
+  .editor :is(.side, .beside) .abox {
     margin-top: 0;
   }
 }
 @media (max-width: 639px) {
-  .editor .side {
+  .editor :is(.side, .beside) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -3359,6 +3363,174 @@ a.partner:hover {
 }
 .ar.list-row.editing {
   grid-template-columns: 52px minmax(0, 1fr);
+}
+.ar.branch-row {
+  grid-template-columns: 88px minmax(0, 1fr) auto 44px;
+  gap: 16px;
+}
+.ar .t.shopfront {
+  width: 88px;
+  height: 66px;
+  padding: 0;
+  overflow: hidden;
+  background: #f4f6fb;
+}
+.shopfront img,
+.branch-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.needs {
+  color: #704400;
+}
+.fx .branch-photo {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #f4f6fb;
+  color: var(--navy);
+  font-weight: 700;
+}
+.branch-photo > span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  background: rgba(244, 246, 251, 0.86);
+}
+/* The map keeps its own layers, so its controls never cover the save bar. */
+.fx .pin-map {
+  position: relative;
+  isolation: isolate;
+  height: clamp(340px, 52dvh, 480px);
+  border-radius: 16px;
+  background: #eef1f7;
+}
+.fx .pin-map .canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  background: #eef1f7;
+  font: inherit;
+  cursor: crosshair;
+}
+.pin-map .canvas:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+.pin-map .leaflet-tile-pane {
+  filter: saturate(0.7) contrast(0.96) brightness(1.03);
+}
+.pin-map .around {
+  fill: #eef1f7;
+  fill-opacity: 0.74;
+  stroke: var(--navy);
+  stroke-width: 1.5;
+  stroke-opacity: 0.55;
+}
+.fx .pin-map .leaflet-control-attribution {
+  padding: 2px 8px;
+  border-radius: 8px 0 0 0;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.pin-map .shop-pin {
+  color: var(--navy);
+  filter: drop-shadow(0 4px 5px rgba(11, 18, 38, 0.35));
+}
+.pin-map .shop-pin:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+.pin-map .find {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  right: 12px;
+  top: 12px;
+  max-width: 340px;
+}
+.fx .pin-map .find .srch {
+  max-width: none;
+  background: #fff;
+  box-shadow: var(--sh-2);
+}
+.fx .pin-map .find ul {
+  margin-top: 6px;
+  max-height: 252px;
+  overflow: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: var(--sh-2);
+}
+.fx .pin-map .find li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fx .pin-map .find li:hover,
+.fx .pin-map .find li[aria-selected="true"] {
+  background: var(--mist);
+}
+.pin-map .tools {
+  position: absolute;
+  z-index: 1;
+  right: 12px;
+  bottom: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.fx .pin-map .tools button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--navy);
+  font-weight: 700;
+  box-shadow: var(--sh-2);
+}
+.fx .pin-map .tools .here {
+  padding: 0 16px;
+}
+.fx .pin-map .tools button:hover {
+  background: var(--mist);
+}
+.fx .pin-map .tools button:disabled {
+  color: #667089;
+}
+.pin-map .note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 72px 24px 24px;
+  text-align: center;
 }
 .ar.place-row {
   grid-template-columns: minmax(0, 1fr) 112px 116px;
@@ -3496,6 +3668,18 @@ a.partner:hover {
   .ar.list-row:not(.editing) {
     grid-template-columns: 52px minmax(0, 1fr) auto;
     row-gap: 0;
+  }
+  .ar.branch-row {
+    grid-template-columns: 64px minmax(0, 1fr) 44px;
+    gap: 12px;
+  }
+  .ar .t.shopfront {
+    width: 64px;
+    height: 48px;
+  }
+  /* The branch name opens the same page. */
+  .fx .branch-row > .btn {
+    display: none;
   }
   .ar.place-row {
     grid-template-columns: minmax(0, 1fr) 96px 44px;
