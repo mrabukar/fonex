@@ -10,6 +10,12 @@ export const shopListOrderSchema = z.object({
   ids: z.array(z.string().min(1)).min(1),
 });
 
+/** Where the products go when their category or brand is deleted. */
+export const shopListRemoveSchema = z.object({
+  /** Another one's id. Brands also take "none", because a product can do without a brand. */
+  moveTo: z.string().min(1).optional(),
+});
+
 export type ShopListItem = {
   id: string;
   name: string;

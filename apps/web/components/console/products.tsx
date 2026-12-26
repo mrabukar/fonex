@@ -1,12 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import type { AdminBranch, AdminProduct, ShopListItem } from "@fonex/shared";
 import { toast } from "sonner";
 import { Icon } from "@/components/fx/icon";
-import { Overlay } from "@/components/fx/overlay";
 import { Pic } from "@/components/fx/pic";
 import { useDismiss } from "@/components/fx/use-dismiss";
 import { apiClient, fetchAllPages } from "@/lib/api-client";
@@ -21,7 +19,10 @@ import {
 } from "@/lib/catalogue";
 import { downloadCsv } from "@/lib/download-csv";
 import { plural } from "@/lib/format";
+import { pageOf, pageSizes, useListView } from "@/lib/use-list-view";
+import { DeleteDialog } from "./delete-dialog";
 import { messageOf } from "./message-of";
+import { Pager } from "./pager";
 import { SearchBox } from "./search-box";
 import { Tabs } from "./tabs";
 
@@ -39,6 +40,49 @@ const filters = {
 
 type Filter = keyof typeof filters;
 
+const stockOrder = { in_stock: 0, pre_order: 1, out_of_stock: 2 };
+const byName = (a: AdminProduct, b: AdminProduct) =>
+  a.name.localeCompare(b.name, undefined, { numeric: true });
+
+/** What the columns can be sorted by. A product without a value always comes last. */
+const sorts = {
+  name: { label: "Product", up: "Name, A to Z", down: "Name, Z to A", value: () => 0 },
+  price: {
+    label: "Price",
+    up: "Lowest price first",
+    down: "Highest price first",
+    value: (p: AdminProduct) => (p.priceOnRequest ? null : (cheapest(p)?.priceCents ?? null)),
+  },
+  stock: {
+    label: "Availability",
+    up: "In stock first",
+    down: "Out of stock first",
+    value: (p: AdminProduct) => stockOrder[p.stock],
+  },
+  shop: {
+    label: "In shop",
+    up: "In the shop first",
+    down: "Hidden first",
+    value: (p: AdminProduct) => Number(!p.visible),
+  },
+};
+type SortKey = keyof typeof sorts;
+
+function sorted(products: AdminProduct[], sort: string) {
+  const down = sort.startsWith("-");
+  const key = sort.replace("-", "");
+  // The server sends the last changed first.
+  if (!Object.hasOwn(sorts, key)) return products;
+  const way = down ? -1 : 1;
+  const { value } = sorts[key as SortKey];
+  return [...products].sort((a, b) => {
+    if (key === "name") return byName(a, b) * way;
+    const [x, y] = [value(a), value(b)];
+    if (x === null || y === null) return Number(x === null) - Number(y === null) || byName(a, b);
+    return (x - y) * way || byName(a, b);
+  });
+}
+
 /** What the row shows while the change is being saved, and the request that saves it. */
 type Change = (
   product: AdminProduct,
@@ -48,13 +92,16 @@ type Change = (
 ) => Promise<boolean>;
 
 export function Products() {
-  const asked = useSearchParams().get("filter") as Filter;
+  const view = useListView();
+  const { q, sort } = view;
+  const asked = view.params.get("filter") ?? "";
+  const tab = Object.hasOwn(filters, asked) ? (asked as Filter) : "all";
   const [products, setProducts] = useState<AdminProduct[] | null>(null);
   const [categories, setCategories] = useState<ShopListItem[]>([]);
   const [branches, setBranches] = useState<AdminBranch[]>([]);
   const [failed, setFailed] = useState("");
-  const [tab, setTab] = useState<Filter>(asked in filters ? asked : "all");
-  const [q, setQ] = useState("");
+  // Rows keep their place while they're edited. They're only put in order again when asked.
+  const [order, setOrder] = useState<{ sort: string; ids: string[] } | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [removing, setRemoving] = useState<AdminProduct | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,6 +116,7 @@ export function Products() {
         apiClient.get<AdminBranch[]>("/api/admin/branches"),
       ]);
       setProducts(all);
+      setOrder(null);
       setCategories(lists);
       setBranches(places);
       setFailed("");
@@ -82,6 +130,9 @@ export function Products() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
+
+  if (products && order?.sort !== sort)
+    setOrder({ sort, ids: sorted(products, sort).map((p) => p.id) });
 
   const replace = (next: AdminProduct) =>
     setProducts((all) => all?.map((p) => (p.id === next.id ? next : p)) ?? null);
@@ -103,13 +154,16 @@ export function Products() {
 
   const text = q.trim().toLowerCase();
   const all = products ?? [];
-  const shown = all.filter(
-    (p) =>
-      (filters[tab].test(p) || p.id === typing) &&
-      `${p.name} ${p.code ?? ""} ${p.brand?.name ?? ""} ${p.category.name}`
-        .toLowerCase()
-        .includes(text),
-  );
+  const shown = (order?.ids ?? [])
+    .flatMap((id) => all.find((p) => p.id === id) ?? [])
+    .filter(
+      (p) =>
+        (filters[tab].test(p) || p.id === typing) &&
+        `${p.name} ${p.code ?? ""} ${p.brand?.name ?? ""} ${p.category.name}`
+          .toLowerCase()
+          .includes(text),
+    );
+  const { page, pages, rows } = pageOf(shown, view.page, view.size);
   const selected = all.filter((p) => picked.includes(p.id));
 
   async function changeSelected(one: (p: AdminProduct) => Promise<boolean>) {
@@ -142,7 +196,7 @@ export function Products() {
       <div className="ahd">
         <h1 className="h1">Products</h1>
         <div className="row">
-          <SearchBox label="Search products" value={q} onChange={setQ} minWidth={200} />
+          <SearchBox label="Search products" value={q} onChange={view.setQ} minWidth={200} />
           <Link href="/admin/products/new" className="btn pri">
             <Icon name="plus" size={18} />
             <span>
@@ -171,25 +225,43 @@ export function Products() {
           <Tabs
             label="Filter products"
             value={tab}
-            onChange={setTab}
+            onChange={(filter) => view.set({ filter: filter === "all" ? "" : filter })}
             tabs={(Object.keys(filters) as Filter[]).map((f) => ({
               value: f,
               label: filters[f].label,
               count: products.filter(filters[f].test).length,
             }))}
           />
+          {shown.length > 1 && (
+            <label className="sort-by">
+              <span className="sm mut">Sort by</span>
+              <select
+                className="in"
+                value={sort}
+                onChange={(e) => view.set({ sort: e.target.value })}
+              >
+                <option value="">Last changed</option>
+                {Object.entries(sorts).map(([key, { up, down }]) => (
+                  <Fragment key={key}>
+                    <option value={key}>{up}</option>
+                    <option value={`-${key}`}>{down}</option>
+                  </Fragment>
+                ))}
+              </select>
+            </label>
+          )}
           {shown.length > 0 && (
             <div className="ar pcg hdr">
               <span />
-              <span>Product</span>
+              <SortHeader by="name" sort={sort} onSort={(next) => view.set({ sort: next })} />
               <span className="co">Colours</span>
-              <span>Price</span>
-              <span>Availability</span>
-              <span>In shop</span>
+              <SortHeader by="price" sort={sort} onSort={(next) => view.set({ sort: next })} />
+              <SortHeader by="stock" sort={sort} onSort={(next) => view.set({ sort: next })} />
+              <SortHeader by="shop" sort={sort} onSort={(next) => view.set({ sort: next })} />
               <span />
             </div>
           )}
-          {shown.map((p) => (
+          {rows.map((p) => (
             <Row
               key={p.id}
               product={p}
@@ -205,13 +277,24 @@ export function Products() {
               onDelete={() => setRemoving(p)}
             />
           ))}
-          <p className="sm mut" style={{ paddingTop: 16 }}>
-            {products.length === 0
-              ? "No products yet. Add the first one."
-              : shown.length === 0
-                ? "No product matches."
-                : plural(shown.length, "product")}
-          </p>
+          {shown.length <= pageSizes[0] && (
+            <p className="sm mut" style={{ paddingTop: 16 }}>
+              {products.length === 0
+                ? "No products yet. Add the first one."
+                : shown.length === 0
+                  ? "No product matches."
+                  : plural(shown.length, "product")}
+            </p>
+          )}
+          <Pager
+            label="Pages of products"
+            total={shown.length}
+            page={page}
+            pages={pages}
+            size={view.size}
+            onPage={(next) => view.set({ page: String(next) })}
+            onSize={(size) => view.set({ size: String(size) })}
+          />
         </>
       )}
 
@@ -282,14 +365,21 @@ export function Products() {
       )}
 
       {removing && (
-        <Overlay label="Delete product" className="dlg" onClose={() => setRemoving(null)}>
-          <h2 className="h2">Delete {removing.name}?</h2>
-          <p className="mut" style={{ margin: "12px 0 22px" }}>
-            Its colours, photos, versions and prices go too, and this can’t be undone.
-            {removing.visible && " To take it off the shop for now, hide it instead."}
-          </p>
-          <div className="row wr">
-            {removing.visible && (
+        <DeleteDialog
+          label="Delete product"
+          name={removing.name}
+          tile={photoOf(removing)?.tile}
+          picture={
+            photoOf(removing) ? (
+              <Pic src={photoOf(removing)!.images[0]} />
+            ) : (
+              <Icon name="box" size={22} />
+            )
+          }
+          action="Delete product"
+          busy={busy}
+          extra={
+            removing.visible && (
               <button
                 type="button"
                 className="btn pri"
@@ -301,23 +391,50 @@ export function Products() {
               >
                 Hide it
               </button>
-            )}
-            <button
-              type="button"
-              className="btn sec2"
-              style={{ color: "#B3261E" }}
-              disabled={busy}
-              onClick={() => void remove(removing)}
-            >
-              {busy ? "Deleting…" : "Delete"}
-            </button>
-            <button type="button" className="btn" onClick={() => setRemoving(null)}>
-              Cancel
-            </button>
-          </div>
-        </Overlay>
+            )
+          }
+          onDelete={() => void remove(removing)}
+          onClose={() => setRemoving(null)}
+        >
+          <p className="mut">
+            Its colours, photos, versions and prices go too, and this can’t be undone.
+            {removing.visible && " To take it off the shop for now, hide it instead."}
+          </p>
+        </DeleteDialog>
       )}
     </>
+  );
+}
+
+const photoOf = (p: AdminProduct) => p.colours.find((c) => c.images.length);
+
+/** Sorts one way, then the other, then goes back to the usual order. */
+function SortHeader({
+  by,
+  sort,
+  onSort,
+}: {
+  by: SortKey;
+  sort: string;
+  onSort: (sort: string) => void;
+}) {
+  const { label, up, down } = sorts[by];
+  const now = sort === by ? up : sort === `-${by}` ? down : "";
+  return (
+    <button
+      type="button"
+      className={now ? "sorter on" : "sorter"}
+      aria-label={now ? `${label}, sorted: ${now}` : `Sort by ${label.toLowerCase()}`}
+      title={now || undefined}
+      onClick={() => onSort(sort === by ? `-${by}` : now ? "" : by)}
+    >
+      {label}
+      <Icon
+        name={!now ? "sort" : now === down ? "downArrow" : "up"}
+        size={15}
+        strokeWidth={now ? 2.6 : 1.7}
+      />
+    </button>
   );
 }
 

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -84,13 +85,15 @@ export class ShopListsService {
     return lists;
   }
 
-  async remove(list: ShopList, id: string) {
+  /** Its products move first. If anything fails, nothing is moved or deleted. */
+  async remove(list: ShopList, id: string, moveTo?: string) {
     let old: string | null | undefined;
-    const lists = await this.change(list, async (table, items) => {
+    const lists = await this.change(list, async (table, items, tx) => {
       const item = this.find(list, items, id);
       old = item.imageUrl;
       const count = item._count.products;
-      if (count > 0)
+      if (moveTo) await this.moveProducts(tx, list, items, id, moveTo);
+      else if (count > 0)
         throw new ConflictException(
           count === 1
             ? `${item.name} still has 1 product. Move it first.`
@@ -100,6 +103,31 @@ export class ShopListsService {
     });
     await this.photos.discard(old ? [old] : []);
     return lists;
+  }
+
+  private async moveProducts(
+    tx: Tx,
+    list: ShopList,
+    items: Row[],
+    id: string,
+    moveTo: string,
+  ) {
+    if (moveTo === id)
+      throw new BadRequestException(`Choose another ${list} for the products.`);
+    if (list === 'brand') {
+      const brandId =
+        moveTo === 'none' ? null : this.find(list, items, moveTo).id;
+      await tx.product.updateMany({
+        where: { brandId: id },
+        data: { brandId },
+      });
+    } else {
+      const categoryId = this.find(list, items, moveTo).id;
+      await tx.product.updateMany({
+        where: { categoryId: id },
+        data: { categoryId },
+      });
+    }
   }
 
   private async change(

@@ -126,6 +126,47 @@ describe.each([
     await t.admin().delete(`${url}/${id}`).expect(200);
     expect(await names()).toEqual([]);
   });
+
+  it('moves the products and deletes in one step, or does neither', async () => {
+    const [{ id }] = await add('Audio');
+    const [, { id: other }] = await add('Phones');
+    const key = list === 'category' ? 'categoryId' : 'brandId';
+    const categoryId =
+      list === 'category'
+        ? id
+        : (
+            await t.prisma.category.create({
+              data: { name: 'Any', slug: 'any' },
+            })
+          ).id;
+    for (const name of ['Earbuds', 'Speaker'])
+      await t.prisma.product.create({
+        data: { name, type: 'earbuds', categoryId, [key]: id },
+      });
+    const places = async () =>
+      (await t.prisma.product.findMany()).map((product) => product[key]);
+
+    const remove = (moveTo: string) =>
+      t.admin().delete(`${url}/${id}?moveTo=${moveTo}`);
+    await remove(id).expect(400);
+    await remove('missing').expect(404);
+    expect(await places()).toEqual([id, id]);
+    expect(await names()).toEqual(['Audio', 'Phones']);
+
+    const res = await remove(other).expect(200);
+    expect(res.body).toMatchObject([{ name: 'Phones', productCount: 2 }]);
+    expect(await places()).toEqual([other, other]);
+
+    // A product needs a category, but not a brand.
+    const none = t.admin().delete(`${url}/${other}?moveTo=none`);
+    if (list === 'category') {
+      await none.expect(404);
+      expect(await places()).toEqual([other, other]);
+    } else {
+      await none.expect(200);
+      expect(await places()).toEqual([null, null]);
+    }
+  });
 });
 
 describe('category photos', () => {

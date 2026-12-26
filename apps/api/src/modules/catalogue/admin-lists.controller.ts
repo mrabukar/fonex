@@ -6,12 +6,14 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { Roles } from '@thallesp/nestjs-better-auth';
 import {
   CategoryPhotoDto,
   ShopListItemDto,
   ShopListOrderDto,
+  ShopListRemoveDto,
 } from './catalogue.dto';
 import { ShopListsService } from './shop-lists.service';
 
@@ -47,8 +49,8 @@ export class AdminCategoriesController {
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.lists.remove('category', id);
+  remove(@Param('id') id: string, @Query() query: ShopListRemoveDto) {
+    return this.lists.remove('category', id, query.moveTo);
   }
 }
 
@@ -79,7 +81,7 @@ export class AdminBrandsController {
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.lists.remove('brand', id);
+  remove(@Param('id') id: string, @Query() query: ShopListRemoveDto) {
+    return this.lists.remove('brand', id, query.moveTo);
   }
 }
