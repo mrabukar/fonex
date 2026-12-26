@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/fx/icon";
 import { Logo } from "@/components/fx/logo";
+import { LoadFailed } from "@/components/shop/load-failed";
 import { OrderItems } from "@/components/shop/order-items";
+import { useShop } from "@/components/shop/shop-data";
 import { plural, total } from "@/lib/format";
 import { useHydrated } from "@/lib/mock/create-store";
 import {
@@ -15,7 +17,8 @@ import {
   paymentLabel,
   supportPhone,
 } from "@/lib/mock/settings";
-import { itemsTotal, placeOrder, unitCount, useCartItems } from "@/lib/mock/stores";
+import { clearCart, useCartItems } from "@/lib/cart";
+import { itemsTotal, placeOrder, unitCount } from "@/lib/mock/stores";
 import type { DeliveryType, Order, PaymentMethod } from "@/lib/mock/types";
 import { OrderPlaced } from "./order-placed";
 import { phoneError } from "./phone-error";
@@ -43,7 +46,8 @@ const blank: Details = {
 
 export function CheckoutPage() {
   const hydrated = useHydrated();
-  const items = useCartItems();
+  const { items } = useCartItems();
+  const { failed } = useShop();
   const [order, setOrder] = useState<Order | null>(null);
 
   return (
@@ -65,9 +69,17 @@ export function CheckoutPage() {
       </header>
       {order ? (
         <OrderPlaced order={order} />
-      ) : !hydrated ? null : items.length ? (
+      ) : !hydrated ? null : failed ? (
+        <main>
+          <LoadFailed
+            title="Checkout didn’t load"
+            text="Nothing was lost from your cart. Try again."
+          />
+        </main>
+      ) : items.length ? (
         <Form
           onPlaced={(placed) => {
+            clearCart();
             setOrder(placed);
             window.scrollTo(0, 0);
           }}
@@ -86,7 +98,7 @@ export function CheckoutPage() {
 }
 
 function Form({ onPlaced }: { onPlaced: (order: Order) => void }) {
-  const items = useCartItems();
+  const { items } = useCartItems();
   const [step, setStep] = useState(1);
   const [details, setDetails] = useState(blank);
   const [errors, setErrors] = useState<Errors>({});

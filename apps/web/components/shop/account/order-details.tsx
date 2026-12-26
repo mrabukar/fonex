@@ -1,10 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Icon } from "@/components/fx/icon";
 import { Pic } from "@/components/fx/pic";
-import { addWithNotice } from "@/components/shop/add-to-cart";
 import { itemDetails } from "@/components/shop/order-items";
 import { WhatsAppLink } from "@/components/shop/whatsapp-link";
 import { dateTime, total } from "@/lib/format";
@@ -13,7 +11,6 @@ import { deliveryOptions, paymentLabel } from "@/lib/mock/settings";
 import { orderTotal, useOrders } from "@/lib/mock/stores";
 
 export function OrderDetails({ id }: { id: string }) {
-  const router = useRouter();
   const hydrated = useHydrated();
   const order = useOrders().find((o) => o.id === id && o.mine);
 
@@ -54,7 +51,11 @@ export function OrderDetails({ id }: { id: string }) {
         {order.items.map((item) => (
           <li
             className="row"
-            style={{ gap: 18, padding: "18px 0", borderBottom: "1px solid #DDE2EE" }}
+            style={{
+              gap: 18,
+              padding: "18px 0",
+              borderBottom: "1px solid #DDE2EE",
+            }}
             key={item.productId + item.colour + item.size}
           >
             <span className="thumb" style={{ background: item.tile }}>
@@ -98,18 +99,6 @@ export function OrderDetails({ id }: { id: string }) {
         </div>
       </div>
       <div className="row wr no-print" style={{ marginTop: 24 }}>
-        <button
-          type="button"
-          className="btn sec2 s"
-          onClick={() => {
-            order.items.forEach(({ productId, colour, size, quantity }) =>
-              addWithNotice({ productId, colour, size, quantity }),
-            );
-            router.push("/cart");
-          }}
-        >
-          Buy these again
-        </button>
         <button type="button" className="btn sec2 s" onClick={() => window.print()}>
           Print receipt
         </button>

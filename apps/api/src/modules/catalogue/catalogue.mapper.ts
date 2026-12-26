@@ -87,6 +87,11 @@ export function toAdminProduct(row: ProductRow): AdminProduct {
 /** Lists each public field by name, so a new private field can't reach shoppers by accident. */
 export function toShopProduct(row: ProductRow): ShopProduct {
   const p = toAdminProduct(row);
+  // A colour without a photo waits until it has one.
+  const colours = p.colours.filter((c) => c.images.length);
+  const variants = p.variants.filter((v) =>
+    colours.some((c) => c.id === v.colourId),
+  );
   return {
     id: p.id,
     slug: p.slug,
@@ -98,15 +103,16 @@ export function toShopProduct(row: ProductRow): ShopProduct {
     tag: p.tag,
     screenInches: p.screenInches,
     batteryMah: p.batteryMah,
+    specs: p.specs.filter((spec) => spec.value),
     priceOnRequest: p.priceOnRequest,
     isOffer: p.isOffer,
-    stock: p.stock,
-    colours: p.colours,
+    stock: stockOf({ preOrder: p.preOrder, variants }),
+    colours,
     // A price typed in before the product became "price on request" stays private.
     sizes: p.priceOnRequest
       ? p.sizes.map((s) => ({ ...s, priceCents: null, oldPriceCents: null }))
       : p.sizes,
-    variants: p.variants,
+    variants,
     createdAt: p.createdAt,
   };
 }
@@ -116,6 +122,5 @@ export function toShopProductDetails(row: ProductRow): ShopProductDetails {
     ...toShopProduct(row),
     description: row.description,
     warranty: row.warranty,
-    specs: (row.specs as ProductSpec[]).filter((spec) => spec.value),
   };
 }

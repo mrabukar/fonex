@@ -1,26 +1,32 @@
 import Link from "next/link";
 import { Pic } from "@/components/fx/pic";
-import { productPrice } from "@/components/shop/product-price";
-import type { Product } from "@/lib/mock/types";
+import type { ShopProduct } from "@fonex/shared";
+import { ProductPrice } from "@/components/shop/product-price";
 
 const specRows = ["Screen", "Main camera", "Battery"];
 
-export function CompareTable({ product, products }: { product: Product; products: Product[] }) {
+export function CompareTable({
+  product,
+  products,
+}: {
+  product: ShopProduct;
+  products: ShopProduct[];
+}) {
   const phones = [
     product,
-    ...products.filter((p) => p.categoryId === product.categoryId && p.id !== product.id),
+    ...products.filter((p) => p.category.slug === product.category.slug && p.id !== product.id),
   ].slice(0, 4);
   if (phones.length < 2) return null;
 
-  const rows = [
-    { label: "Price", value: productPrice },
+  const rows: { label: string; value: (p: ShopProduct) => React.ReactNode }[] = [
+    { label: "Price", value: (p) => <ProductPrice product={p} /> },
     ...specRows.map((label) => ({
       label,
-      value: (p: Product) => p.specs.find((s) => s.label === label)?.value || "Not listed",
+      value: (p: ShopProduct) => p.specs.find((s) => s.label === label)?.value || "Not listed",
     })),
     {
       label: "Storage",
-      value: (p: Product) =>
+      value: (p: ShopProduct) =>
         p.sizes
           .map((s) => s.label)
           .filter(Boolean)
@@ -41,9 +47,9 @@ export function CompareTable({ product, products }: { product: Product; products
                 <td style={{ width: 150 }} />
                 {phones.map((p) => (
                   <th key={p.id} scope="col" style={{ verticalAlign: "bottom" }}>
-                    <Link href={`/products/${p.id}`}>
+                    <Link href={`/products/${p.slug}`}>
                       <Pic
-                        src={p.colours[0].image}
+                        src={p.colours[0].images[0]}
                         style={{
                           height: 170,
                           width: 150,

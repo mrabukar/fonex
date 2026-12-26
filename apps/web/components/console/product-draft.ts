@@ -3,7 +3,7 @@ import {
   type AdminProduct,
   type CatalogueProductInput,
 } from "@fonex/shared";
-import { toCents, toDollars } from "@/lib/catalogue";
+import { isPhoneSlug, toCents, toDollars } from "@/lib/catalogue";
 
 export const phoneSpecs = [
   "Screen",
@@ -68,9 +68,6 @@ export type ProductDraft = {
   sizes: SizeDraft[];
   specs: SpecDraft[];
 };
-
-/** Matches "phones" and "keypad-phones", but not "headphones". */
-export const isPhoneSlug = (slug = "") => /(^|-)phones?$/.test(slug);
 
 /** "64" and "64 gb" become "64GB". Anything else stays as typed. */
 export function tidyMemory(text: string) {

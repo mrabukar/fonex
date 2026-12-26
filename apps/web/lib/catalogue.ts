@@ -1,9 +1,9 @@
-import type { AdminProduct, ShopStock } from "@fonex/shared";
+import type { AdminProduct, ShopProduct, ShopStock } from "@fonex/shared";
 import { price } from "./format";
 
 export const stockText: Record<ShopStock, string> = {
   in_stock: "In stock",
-  pre_order: "Pre-order",
+  pre_order: "Arriving soon",
   out_of_stock: "Out of stock",
 };
 
@@ -31,6 +31,39 @@ export function priceText(product: Priced) {
   const prices = new Set(product.sizes.map((s) => s.priceCents).filter((c) => c !== null));
   return `${prices.size > 1 ? "From " : ""}${centsText(best.priceCents!)}`;
 }
+
+/** The normal price to cross out beside the price of this size, or null when it isn't on offer. */
+export const oldPriceOf = (size: Priced["sizes"][number] | null | undefined) =>
+  size?.oldPriceCents ? centsText(size.oldPriceCents) : null;
+
+/** Matches "phones" and "keypad-phones", but not "headphones". Phones have RAM and storage. */
+export const isPhoneSlug = (slug = "") => /(^|-)phones?$/.test(slug);
+
+/** The switch for one colour and size. */
+export const variantOf = (product: ShopProduct, colourId: string, sizeId: string) =>
+  product.variants.find((v) => v.colourId === colourId && v.sizeId === sizeId);
+
+/** What the quick "add" button puts in the cart: the cheapest size that is on in this colour. */
+export function quickVariant(product: ShopProduct, colourId: string) {
+  if (product.priceOnRequest) return null;
+  const [size] = product.sizes
+    .filter((s) => s.priceCents !== null && variantOf(product, colourId, s.id)?.available)
+    .sort((a, b) => a.priceCents! - b.priceCents!);
+  return size ? variantOf(product, colourId, size.id)! : null;
+}
+
+/** A colour with every size switched off is out of stock, even when the others aren't. */
+export const colourStock = (product: ShopProduct, colourId: string): ShopStock =>
+  product.variants.some((v) => v.colourId === colourId && v.available)
+    ? product.stock
+    : "out_of_stock";
+
+/** The colour to open a product on: the first one that can be ordered. */
+export const firstColour = (product: ShopProduct) =>
+  product.colours.find((c) => colourStock(product, c.id) !== "out_of_stock") ?? product.colours[0];
+
+export const canOrder = (product: ShopProduct) =>
+  product.colours.some((c) => quickVariant(product, c.id));
 
 /** "All on", "All off" or "3 of 8 on". */
 export function switchesText({ variants }: Pick<AdminProduct, "variants">) {

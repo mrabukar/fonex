@@ -3,13 +3,12 @@
 import Link from "next/link";
 import { Icon } from "@/components/fx/icon";
 import { ProductCard } from "@/components/shop/product-card";
+import { useWishlist } from "@/lib/cart";
 import { useHydrated } from "@/lib/mock/create-store";
-import { useShopProducts, useWishlist } from "@/lib/mock/stores";
 
 export function Wishlist() {
   const hydrated = useHydrated();
-  const ids = useWishlist();
-  const saved = useShopProducts().filter((p) => ids.includes(p.id));
+  const saved = useWishlist();
 
   if (!hydrated) return null;
 

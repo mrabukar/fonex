@@ -1,16 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import type { ShopProduct } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Pic } from "@/components/fx/pic";
 import { ProductCard } from "@/components/shop/product-card";
-import { productPrice } from "@/components/shop/product-price";
+import { ProductPrice } from "@/components/shop/product-price";
+import { useShop } from "@/components/shop/shop-data";
 import { StockLabel } from "@/components/shop/stock-label";
 import { FaqList } from "@/components/shop/faq-list";
 import { bestSellers } from "@/lib/mock/sales";
 import { supportEmail, supportPhone } from "@/lib/mock/settings";
-import { useCategories, useHomepage, useShopProducts } from "@/lib/mock/stores";
-import type { HomeSection, Product } from "@/lib/mock/types";
+import { useHomepage } from "@/lib/mock/stores";
+import type { HomeSection } from "@/lib/mock/types";
 import { Hero } from "./hero";
 
 /** How each category's photo sits in its tile. New categories use the fallback. */
@@ -56,17 +58,17 @@ const tileOrder = ["phones", "audio", "keypad-phones", "solar-lighting", "shop-d
 
 export function HomePage() {
   const { hidden } = useHomepage();
-  const products = useShopProducts();
+  const { products } = useShop();
   const shows = (section: HomeSection) => !hidden.includes(section);
   const best = bestSellers
-    .map((b) => products.find((p) => p.id === b.productId))
-    .filter((p): p is Product => Boolean(p));
+    .map((b) => products.find((p) => p.slug === b.productId))
+    .filter((p): p is ShopProduct => Boolean(p));
 
   return (
     <>
       <Hero />
       {shows("categories") && <Categories />}
-      {shows("arrivals") && (
+      {shows("arrivals") && products.length > 0 && (
         <section className="wrap sec">
           <div className="head">
             <h2 className="h2">New arrivals</h2>
@@ -75,16 +77,13 @@ export function HomePage() {
             </Link>
           </div>
           <div className="rail">
-            {[...products]
-              .sort((a, b) => b.addedRank - a.addedRank)
-              .slice(0, 4)
-              .map((p) => (
-                <ProductCard key={p.id} product={p} />
-              ))}
+            {products.slice(0, 4).map((p) => (
+              <ProductCard key={p.id} product={p} />
+            ))}
           </div>
         </section>
       )}
-      {shows("feature") && <Feature product={products.find((p) => p.id === "kxd-15c")} />}
+      {shows("feature") && <Feature product={products.find((p) => p.slug === "kxd-15c")} />}
       {shows("best") && best.length > 0 && <BestSellers products={best} />}
       {shows("offer") && <SolarOffer />}
       <section className="wrap sec">
@@ -142,9 +141,9 @@ export function HomePage() {
 }
 
 function Categories() {
-  const categories = useCategories();
+  const { categories } = useShop();
   const rank = (id: string) => (tileOrder.includes(id) ? tileOrder.indexOf(id) : tileOrder.length);
-  const shown = [...categories].sort((a, b) => rank(a.id) - rank(b.id)).slice(0, 5);
+  const shown = [...categories].sort((a, b) => rank(a.slug) - rank(b.slug)).slice(0, 5);
 
   return (
     <section className="wrap sec">
@@ -156,15 +155,15 @@ function Categories() {
       </div>
       <div className="bento">
         {shown.map((c, i) => {
-          const art = categoryArt[c.id] ?? {
-            tile: c.tile,
-            image: c.image,
+          const art = categoryArt[c.slug] ?? {
+            tile: c.tile ?? "#F4F6FB",
+            image: c.imageUrl,
             style: { right: "8%", bottom: "8%", height: "60%" },
           };
           return (
             <Link
               key={c.id}
-              href={`/products?category=${c.id}`}
+              href={`/products?category=${c.slug}`}
               className={tileClasses[i]}
               style={{ background: art.tile }}
             >
@@ -175,7 +174,7 @@ function Categories() {
                     className={i === 0 ? "lead" : "mut"}
                     style={{
                       marginTop: i === 0 ? 10 : 6,
-                      maxWidth: c.id === "shop-display" ? 150 : undefined,
+                      maxWidth: c.slug === "shop-display" ? 150 : undefined,
                     }}
                   >
                     {art.line}
@@ -187,7 +186,7 @@ function Categories() {
                   <Icon name="arrow" strokeWidth={2.2} />
                 </span>
               )}
-              <Pic src={art.image} style={art.style} />
+              {art.image && <Pic src={art.image} style={art.style} />}
             </Link>
           );
         })}
@@ -196,25 +195,34 @@ function Categories() {
   );
 }
 
-function Feature({ product }: { product?: Product }) {
+function Feature({ product }: { product?: ShopProduct }) {
   if (!product) return null;
   return (
     <section className="wrap sec">
       <Link
-        href={`/products/${product.id}`}
+        href={`/products/${product.slug}`}
         className="split"
-        style={{ background: "#0B2526", color: "#fff", borderRadius: 28, overflow: "hidden" }}
+        style={{
+          background: "#0B2526",
+          color: "#fff",
+          borderRadius: 28,
+          overflow: "hidden",
+        }}
       >
         <div
           className="stack"
-          style={{ padding: "clamp(28px, 5vw, 72px)", justifyContent: "center", gap: 20 }}
+          style={{
+            padding: "clamp(28px, 5vw, 72px)",
+            justifyContent: "center",
+            gap: 20,
+          }}
         >
           <h2 className="h1">{product.name}</h2>
-          <p style={{ fontSize: 18, color: "#C9DAD6", maxWidth: 380 }}>{product.description}</p>
+          <p style={{ fontSize: 18, color: "#C9DAD6", maxWidth: 380 }}>{product.summary}</p>
           <div className="row" style={{ gap: 20, marginTop: 8 }}>
             <span className="btn amb">Shop the {product.name.replace("KXD ", "")}</span>
             <span className="disp" style={{ fontSize: 20 }}>
-              {productPrice(product)}
+              <ProductPrice product={product} />
             </span>
           </div>
         </div>
@@ -234,7 +242,7 @@ function Feature({ product }: { product?: Product }) {
   );
 }
 
-function BestSellers({ products }: { products: Product[] }) {
+function BestSellers({ products }: { products: ShopProduct[] }) {
   const [first, ...rest] = products;
   return (
     <section className="wrap sec">
@@ -246,7 +254,7 @@ function BestSellers({ products }: { products: Product[] }) {
       </div>
       <div className="best">
         <Link
-          href={`/products/${first.id}`}
+          href={`/products/${first.slug}`}
           style={{
             background: "#ECEEF3",
             borderRadius: 28,
@@ -260,13 +268,19 @@ function BestSellers({ products }: { products: Product[] }) {
           <div className="row between">
             <h3 className="h3">{first.name}</h3>
             <span className="disp" style={{ fontSize: 20 }}>
-              {productPrice(first)}
+              <ProductPrice product={first} />
             </span>
           </div>
           <Pic
-            src={first.id === "kxd-a5" ? "/shop/a5-group.webp" : first.colours[0].image}
+            src={first.colours[0].images[0]}
             alt={first.name}
-            style={{ width: "100%", flex: 1, minHeight: 0, objectFit: "contain", maxHeight: 380 }}
+            style={{
+              width: "100%",
+              flex: 1,
+              minHeight: 0,
+              objectFit: "contain",
+              maxHeight: 380,
+            }}
           />
           <div className="row between wr">
             <span className="mut">{first.summary}</span>
@@ -280,16 +294,16 @@ function BestSellers({ products }: { products: Product[] }) {
                 {i + 2}
               </span>
               <Link
-                href={`/products/${p.id}`}
+                href={`/products/${p.slug}`}
                 className="thumb"
-                style={{ background: p.colours[0].tile }}
+                style={{ background: p.colours[0].tile ?? "#F4F6FB" }}
                 aria-hidden
                 tabIndex={-1}
               >
-                <Pic src={p.colours[0].image} />
+                <Pic src={p.colours[0].images[0]} />
               </Link>
               <div>
-                <Link href={`/products/${p.id}`} className="disp h4">
+                <Link href={`/products/${p.slug}`} className="disp h4">
                   {p.name}
                 </Link>
                 <p className="sm mut" style={{ marginTop: 4 }}>
@@ -297,7 +311,7 @@ function BestSellers({ products }: { products: Product[] }) {
                 </p>
               </div>
               <span className="disp" style={{ fontSize: 18, whiteSpace: "nowrap" }}>
-                {productPrice(p)}
+                <ProductPrice product={p} />
               </span>
             </li>
           ))}
@@ -324,7 +338,12 @@ function SolarOffer() {
         </div>
         <div
           className="fans"
-          style={{ display: "flex", justifyContent: "center", alignItems: "flex-end", gap: "9%" }}
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "flex-end",
+            gap: "9%",
+          }}
         >
           <Pic
             src="/shop/deskfan.webp"

@@ -8,7 +8,10 @@ import { Logo } from "@/components/fx/logo";
 import { Pic } from "@/components/fx/pic";
 import { plural } from "@/lib/format";
 import { supportPhone } from "@/lib/mock/settings";
-import { unitCount, useCartItems, useCategories, useWishlist } from "@/lib/mock/stores";
+import { FALLBACK_TILE, useCartItems, useWishlist } from "@/lib/cart";
+import { isPhoneSlug } from "@/lib/catalogue";
+import { unitCount } from "@/lib/mock/stores";
+import { useShop } from "./shop-data";
 
 const phoneLinks = [
   { label: "All phones", href: "/products?category=phones" },
@@ -19,22 +22,33 @@ const phoneLinks = [
 ];
 
 const helpLinks = [
-  { label: "Compare phones", href: "/products/kxd-a5#compare" },
   { label: "Biggest screens", href: "/products?category=phones&sort=screen" },
-  { label: "Largest batteries", href: "/products?category=phones&sort=battery" },
+  {
+    label: "Largest batteries",
+    href: "/products?category=phones&sort=battery",
+  },
 ];
-
-const brands = ["KXD", "Fonex", "T CLIP"];
 
 export function SiteHeader() {
   const pathname = usePathname();
   const router = useRouter();
   // The path a panel was opened on: moving to another page closes it.
-  const [open, setOpen] = useState<{ panel: "mega" | "menu"; path: string } | null>(null);
+  const [open, setOpen] = useState<{
+    panel: "mega" | "menu";
+    path: string;
+  } | null>(null);
   const header = useRef<HTMLElement>(null);
-  const cartCount = unitCount(useCartItems());
+  const cartCount = unitCount(useCartItems().items);
   const saved = useWishlist().length;
-  const categories = useCategories().filter((c) => c.id !== "phones");
+  const shop = useShop();
+  const categories = shop.categories.filter((c) => c.slug !== "phones");
+  const phones = shop.products.filter((p) => p.category.slug === "phones");
+  const newest = phones[0];
+  const brands = [
+    ...new Set(
+      shop.products.filter((p) => isPhoneSlug(p.category.slug)).flatMap((p) => p.brand?.name ?? []),
+    ),
+  ];
   const mega = open?.panel === "mega" && open.path === pathname;
   const menu = open?.panel === "menu" && open.path === pathname;
   const close = () => setOpen(null);
@@ -102,10 +116,10 @@ export function SiteHeader() {
             <Icon name="down" size={16} strokeWidth={2.4} />
           </button>
           {categories
-            .filter((c) => c.id !== "keypad-phones")
+            .filter((c) => c.slug !== "keypad-phones")
             .slice(0, 4)
             .map((c) => (
-              <Link key={c.id} href={`/products?category=${c.id}`}>
+              <Link key={c.id} href={`/products?category=${c.slug}`}>
                 {c.name}
               </Link>
             ))}
@@ -149,22 +163,43 @@ export function SiteHeader() {
         >
           <div className="wrap">
             <MegaColumn title="Shop phones" links={phoneLinks} />
+            {brands.length > 0 && (
+              <MegaColumn
+                title="By brand"
+                links={brands.map((b) => ({
+                  label: b,
+                  href: `/products?brand=${encodeURIComponent(b)}`,
+                }))}
+              />
+            )}
             <MegaColumn
-              title="By brand"
-              links={brands.map((b) => ({
-                label: b,
-                href: `/products?brand=${encodeURIComponent(b)}`,
-              }))}
+              title="Help me choose"
+              links={[
+                ...(phones.length > 1
+                  ? [
+                      {
+                        label: "Compare phones",
+                        href: `/products/${newest.slug}#compare`,
+                      },
+                    ]
+                  : []),
+                ...helpLinks,
+              ]}
             />
-            <MegaColumn title="Help me choose" links={helpLinks} />
-            <Link href="/products/kxd-a5" className="mega-pick">
-              <span style={{ alignSelf: "flex-start" }}>
-                <strong className="disp">KXD A5</strong>
-                <span className="mut">6.88-inch HD, 5000mAh</span>
-                <span className="link">See the A5</span>
-              </span>
-              <Pic src="/shop/a5-orange.webp" alt="KXD A5 in orange" />
-            </Link>
+            {newest && (
+              <Link
+                href={`/products/${newest.slug}`}
+                className="mega-pick"
+                style={{ background: newest.colours[0].tile ?? FALLBACK_TILE }}
+              >
+                <span style={{ alignSelf: "flex-start" }}>
+                  <strong className="disp">{newest.name}</strong>
+                  <span className="mut">{newest.summary}</span>
+                  <span className="link">See it</span>
+                </span>
+                <Pic src={newest.colours[0].images[0]} />
+              </Link>
+            )}
           </div>
         </div>
       )}
@@ -187,7 +222,10 @@ export function SiteHeader() {
           </div>
           {[
             { label: "Phones", href: "/products?category=phones" },
-            ...categories.map((c) => ({ label: c.name, href: `/products?category=${c.id}` })),
+            ...categories.map((c) => ({
+              label: c.name,
+              href: `/products?category=${c.slug}`,
+            })),
             { label: "Offers", href: "/products?offers=1" },
           ].map((l) => (
             <Link key={l.href} className="big" href={l.href}>

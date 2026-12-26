@@ -1,10 +1,26 @@
-import { price } from "@/lib/format";
-import { lowestPrice } from "@/lib/mock/stores";
-import type { Product } from "@/lib/mock/types";
+import type { ShopProduct } from "@fonex/shared";
+import { cheapest, oldPriceOf, priceText } from "@/lib/catalogue";
 
-export function productPrice(product: Product) {
-  const lowest = lowestPrice(product);
-  if (lowest === null) return "Price on request";
-  const prices = new Set(product.sizes.map((s) => s.price).filter((p) => p !== null));
-  return prices.size > 1 ? `From ${price(lowest)}` : price(lowest);
+/** The price, with the normal price crossed out beside it during an offer. */
+export function ProductPrice({ product }: { product: ShopProduct }) {
+  return (
+    <>
+      {priceText(product)}
+      <OldPrice text={oldPriceOf(cheapest(product))} />
+    </>
+  );
+}
+
+export function OldPrice({ text }: { text: string | null }) {
+  return (
+    text && (
+      <>
+        {" "}
+        <s className="was">
+          <span className="sr">Normal price </span>
+          {text}
+        </s>
+      </>
+    )
+  );
 }

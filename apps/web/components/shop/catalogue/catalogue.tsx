@@ -3,25 +3,36 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import type { ShopProduct, ShopStock } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Orbit } from "@/components/fx/orbit";
 import { Overlay } from "@/components/fx/overlay";
+import { LoadFailed } from "@/components/shop/load-failed";
 import { ProductCard } from "@/components/shop/product-card";
+import { useShop } from "@/components/shop/shop-data";
+import { cheapest, stockText } from "@/lib/catalogue";
 import { plural } from "@/lib/format";
-import { lowestPrice, useCategories, useShopProducts } from "@/lib/mock/stores";
-import { stockLabels, type Product, type Stock } from "@/lib/mock/types";
 import { QuickLook } from "./quick-look";
 
-const sorts: Record<string, { label: string; compare: (a: Product, b: Product) => number }> = {
-  featured: { label: "Featured", compare: () => 0 },
-  newest: { label: "Newest", compare: (a, b) => b.addedRank - a.addedRank },
+/** Dollars, or null for a price on request. */
+const cost = (product: ShopProduct) => {
+  const cents = cheapest(product)?.priceCents;
+  return cents ? cents / 100 : null;
+};
+
+const sorts: Record<
+  string,
+  { label: string; compare: (a: ShopProduct, b: ShopProduct) => number }
+> = {
+  // The shop's own order.
+  newest: { label: "Newest", compare: () => 0 },
   low: {
     label: "Price, low to high",
-    compare: (a, b) => (lowestPrice(a) ?? Infinity) - (lowestPrice(b) ?? Infinity),
+    compare: (a, b) => (cost(a) ?? Infinity) - (cost(b) ?? Infinity),
   },
   high: {
     label: "Price, high to low",
-    compare: (a, b) => (lowestPrice(b) ?? -1) - (lowestPrice(a) ?? -1),
+    compare: (a, b) => (cost(b) ?? -1) - (cost(a) ?? -1),
   },
   screen: {
     label: "Biggest screen",
@@ -41,16 +52,15 @@ type ListFilter = "brand" | "stock";
 export function Catalogue() {
   const params = useSearchParams();
   const pathname = usePathname();
-  const products = useShopProducts();
-  const categories = useCategories();
-  const [quickLook, setQuickLook] = useState<Product | null>(null);
+  const { products, categories, failed } = useShop();
+  const [quickLook, setQuickLook] = useState<ShopProduct | null>(null);
   const [sheet, setSheet] = useState(false);
 
   const category = params.get("category") ?? "";
   const tier = params.get("tier") ?? "";
   const offers = params.get("offers") === "1";
   const q = params.get("q") ?? "";
-  const sort = sorts[params.get("sort") ?? ""] ? params.get("sort")! : "featured";
+  const sort = sorts[params.get("sort") ?? ""] ? params.get("sort")! : "newest";
   const min = Number(params.get("min")) || 0;
   const max = Number(params.get("max")) || Infinity;
   const picked: Record<ListFilter, string[]> = {
@@ -76,46 +86,56 @@ export function Catalogue() {
     });
   const clear = () => window.history.replaceState(null, "", pathname);
 
-  const name = (id: string) => categories.find((c) => c.id === id)?.name ?? "";
+  const name = (slug: string) => categories.find((c) => c.slug === slug)?.name ?? "";
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const list = products
     .filter((p) => {
-      const cost = lowestPrice(p);
-      const text = `${p.name} ${p.brand} ${p.summary} ${name(p.categoryId)}`.toLowerCase();
+      const dollars = cost(p);
+      const text =
+        `${p.name} ${p.brand?.name ?? ""} ${p.summary ?? ""} ${p.category.name}`.toLowerCase();
       return (
-        (!category || p.categoryId === category) &&
+        (!category || p.category.slug === category) &&
         (!tier || p.tier === tier) &&
         (!offers || p.isOffer) &&
-        (!picked.brand.length || picked.brand.includes(p.brand)) &&
+        (!picked.brand.length || picked.brand.includes(p.brand?.name ?? "")) &&
         (!picked.stock.length || picked.stock.includes(p.stock)) &&
-        ((min === 0 && max === Infinity) || (cost !== null && cost >= min && cost <= max)) &&
+        ((min === 0 && max === Infinity) ||
+          (dollars !== null && dollars >= min && dollars <= max)) &&
         words.every((w) => text.includes(w.replace(/s$/, "")))
       );
     })
     .sort(sorts[sort].compare);
 
-  const groups: { key: ListFilter; title: string; options: { value: string; label: string }[] }[] =
-    [
-      {
-        key: "brand",
-        title: "Brand",
-        options: [...new Set(products.map((p) => p.brand))]
-          .filter((b) => b !== "Other")
-          .map((b) => ({ value: b, label: b })),
-      },
-      {
-        key: "stock",
-        title: "Availability",
-        options: (Object.keys(stockLabels) as Stock[]).map((s) => ({
-          value: s,
-          label: stockLabels[s],
-        })),
-      },
-    ];
+  const groups: {
+    key: ListFilter;
+    title: string;
+    options: { value: string; label: string }[];
+  }[] = [
+    {
+      key: "brand",
+      title: "Brand",
+      options: [...new Set(products.flatMap((p) => p.brand?.name ?? []))]
+        .sort()
+        .map((b) => ({ value: b, label: b })),
+    },
+    {
+      key: "stock",
+      title: "Availability",
+      options: (Object.keys(stockText) as ShopStock[]).map((s) => ({
+        value: s,
+        label: stockText[s],
+      })),
+    },
+  ];
 
   const applied = [
     ...(tier in tiers
-      ? [{ label: tiers[tier as keyof typeof tiers], remove: () => set("tier", "") }]
+      ? [
+          {
+            label: tiers[tier as keyof typeof tiers],
+            remove: () => set("tier", ""),
+          },
+        ]
       : []),
     ...(offers && category ? [{ label: "Offers", remove: () => set("offers", "") }] : []),
     ...groups.flatMap((g) =>
@@ -133,6 +153,19 @@ export function Catalogue() {
         ]
       : []),
   ];
+
+  if (failed) return <LoadFailed title="The shop didn’t load" />;
+  if (!products.length)
+    return (
+      <div className="wrap empty" style={{ paddingBlock: 96 }}>
+        <Orbit style={{ width: 150, color: "#C6CEE4" }} />
+        <h1 className="h2">New products are on their way</h1>
+        <p className="mut">Tell us what you need and we will check whether we can supply it.</p>
+        <Link href="/contact" className="btn pri">
+          Ask for a product
+        </Link>
+      </div>
+    );
 
   const heading = category ? name(category) || "Shop" : offers ? "Offers" : "Shop everything";
   const count = plural(list.length, "product");
@@ -186,17 +219,17 @@ export function Catalogue() {
         </label>
       </div>
       <div className="chips" role="group" aria-label="Category" style={{ marginBottom: 24 }}>
-        {[{ id: "", name: "All" }, ...categories].map((c) => (
+        {[{ slug: "", name: "All" }, ...categories].map((c) => (
           <button
-            key={c.id || "all"}
+            key={c.slug || "all"}
             type="button"
-            className={category === c.id && !(offers && !c.id) ? "chip on" : "chip"}
-            aria-pressed={category === c.id}
+            className={category === c.slug && !(offers && !c.slug) ? "chip on" : "chip"}
+            aria-pressed={category === c.slug}
             onClick={() =>
               change((n) => {
                 n.delete("tier");
                 n.delete("offers");
-                if (c.id) n.set("category", c.id);
+                if (c.slug) n.set("category", c.slug);
                 else n.delete("category");
               })
             }
@@ -256,8 +289,13 @@ export function Catalogue() {
                 className="in"
                 aria-label="Sort by"
                 value={sort}
-                onChange={(e) => set("sort", e.target.value === "featured" ? "" : e.target.value)}
-                style={{ minHeight: 46, width: "auto", paddingRight: 10, fontWeight: 700 }}
+                onChange={(e) => set("sort", e.target.value === "newest" ? "" : e.target.value)}
+                style={{
+                  minHeight: 46,
+                  width: "auto",
+                  paddingRight: 10,
+                  fontWeight: 700,
+                }}
               >
                 {Object.entries(sorts).map(([value, s]) => (
                   <option key={value} value={value}>

@@ -2,50 +2,34 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import type { ShopProduct } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Pic } from "@/components/fx/pic";
 import { addWithNotice } from "@/components/shop/add-to-cart";
-import { canBuy, lowestPrice, toggleWishlist, unitLimit, useWishlist } from "@/lib/mock/stores";
-import type { Product } from "@/lib/mock/types";
-import { productPrice } from "./product-price";
+import { FALLBACK_TILE, toggleWishlist, useIsSaved } from "@/lib/cart";
+import { colourStock, firstColour, quickVariant } from "@/lib/catalogue";
+import { ProductPrice } from "./product-price";
 import { StockLabel } from "./stock-label";
-
-/** The size the quick "add" button puts in the cart: the cheapest one in stock. */
-export function defaultSize(product: Product) {
-  const priced = product.sizes
-    .filter((s) => s.price !== null)
-    .sort((a, b) => (a.price ?? 0) - (b.price ?? 0));
-  const pick = priced.find((s) => unitLimit(product, s.label) > 0) ?? priced[0] ?? product.sizes[0];
-  return pick?.label ?? "";
-}
 
 export function ProductCard({
   product,
-  colourIndex = 0,
   onQuickLook,
 }: {
-  product: Product;
-  colourIndex?: number;
-  onQuickLook?: (product: Product) => void;
+  product: ShopProduct;
+  onQuickLook?: (product: ShopProduct) => void;
 }) {
-  const [picked, setPicked] = useState(colourIndex);
+  const [picked, setPicked] = useState(() => firstColour(product).id);
   const [added, setAdded] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const saved = useWishlist().includes(product.id);
-  const colour = product.colours[picked] ?? product.colours[0];
-  const href = `/products/${product.id}`;
-  const enquire = lowestPrice(product) === null;
+  const saved = useIsSaved(product.id);
+  const colour = product.colours.find((c) => c.id === picked) ?? product.colours[0];
+  const variant = quickVariant(product, colour.id);
+  const href = `/products/${product.slug}`;
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
   function add() {
-    const count = addWithNotice({
-      productId: product.id,
-      colour: colour.name,
-      size: defaultSize(product),
-      quantity: 1,
-    });
-    if (!count) return;
+    if (!variant || !addWithNotice(variant.id, 1)) return;
     setAdded(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setAdded(false), 1600);
@@ -53,7 +37,7 @@ export function ProductCard({
 
   return (
     <article className="pc">
-      <div className={product.bleed ? "gr bleed" : "gr"} style={{ background: colour.tile }}>
+      <div className="gr" style={{ background: colour.tile ?? FALLBACK_TILE }}>
         {product.tag && (
           <div className="tl">
             <span className="tag">{product.tag}</span>
@@ -69,7 +53,7 @@ export function ProductCard({
           <Icon name="heart" size={22} strokeWidth={2} filled={saved} />
         </button>
         <Link href={href} aria-label={product.name}>
-          <Pic src={colour.image} alt={`${product.name}, ${colour.name.toLowerCase()}`} />
+          <Pic src={colour.images[0]} alt={`${product.name}, ${colour.name.toLowerCase()}`} />
         </Link>
         {onQuickLook && (
           <button type="button" className="qv" onClick={() => onQuickLook(product)}>
@@ -79,15 +63,15 @@ export function ProductCard({
       </div>
       <div className="stack" style={{ gap: 7, flex: 1 }}>
         <div className="row" style={{ gap: 10, minHeight: 26, paddingLeft: 3 }}>
-          {product.colours.map((c, i) => (
+          {product.colours.map((c) => (
             <button
-              key={c.name}
+              key={c.id}
               type="button"
-              className={i === picked && product.colours.length > 1 ? "sw on" : "sw"}
+              className={c === colour && product.colours.length > 1 ? "sw on" : "sw"}
               style={{ background: c.swatch }}
               aria-label={c.name}
-              aria-pressed={i === picked}
-              onClick={() => setPicked(i)}
+              aria-pressed={c === colour}
+              onClick={() => setPicked(c.id)}
             />
           ))}
         </div>
@@ -100,21 +84,21 @@ export function ProductCard({
           style={{ marginTop: "auto", paddingTop: 6, alignItems: "flex-end" }}
         >
           <div className="stack" style={{ gap: 3 }}>
-            <span className="pr" style={enquire ? { fontSize: 15 } : undefined}>
-              {productPrice(product)}
+            <span className="pr" style={product.priceOnRequest ? { fontSize: 15 } : undefined}>
+              <ProductPrice product={product} />
             </span>
-            <StockLabel stock={product.stock} />
+            <StockLabel stock={colourStock(product, colour.id)} />
           </div>
-          {enquire ? (
+          {product.priceOnRequest ? (
             <Link
-              href={`/contact?product=${product.id}`}
+              href={`/contact?product=${product.slug}`}
               className="add enq"
               aria-label={`Enquire about ${product.name}`}
             >
               Enquire
             </Link>
           ) : (
-            canBuy(product) && (
+            variant && (
               <button
                 type="button"
                 className={added ? "add done" : "add"}

@@ -6,14 +6,16 @@ import { useSearchParams } from "next/navigation";
 import { Icon } from "@/components/fx/icon";
 import { Pic } from "@/components/fx/pic";
 import { phoneError } from "@/components/shop/checkout/phone-error";
+import { useShop } from "@/components/shop/shop-data";
 import { siteConfig } from "@/lib/content";
 import { enquiryTopics } from "@/lib/mock/enquiries";
 import { isPreview, supportEmail, supportPhone } from "@/lib/mock/settings";
-import { addEnquiry, useShopProducts } from "@/lib/mock/stores";
+import { FALLBACK_TILE } from "@/lib/cart";
+import { addEnquiry } from "@/lib/mock/stores";
 
 export function ContactPage() {
   const params = useSearchParams();
-  const product = useShopProducts().find((p) => p.id === params.get("product"));
+  const product = useShop().products.find((p) => p.slug === params.get("product"));
   const topic = params.get("topic") ?? "";
   const [sent, setSent] = useState<{ name: string; message: string } | null>(null);
   const [phoneIssue, setPhoneIssue] = useState("");
@@ -100,15 +102,25 @@ export function ContactPage() {
           <form className="stack" style={{ gap: 18 }} onSubmit={submit}>
             {product && (
               <Link
-                href={`/products/${product.id}`}
+                href={`/products/${product.slug}`}
                 className="row"
-                style={{ gap: 16, background: "#F4F6FB", borderRadius: 16, padding: 14 }}
+                style={{
+                  gap: 16,
+                  background: "#F4F6FB",
+                  borderRadius: 16,
+                  padding: 14,
+                }}
               >
                 <span
                   className="thumb"
-                  style={{ background: product.colours[0].tile, width: 72, height: 72, padding: 7 }}
+                  style={{
+                    background: product.colours[0].tile ?? FALLBACK_TILE,
+                    width: 72,
+                    height: 72,
+                    padding: 7,
+                  }}
                 >
-                  <Pic src={product.colours[0].image} eager />
+                  <Pic src={product.colours[0].images[0]} eager />
                 </span>
                 <span>
                   <span className="sm mut">Asking about</span>

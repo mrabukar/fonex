@@ -3,119 +3,87 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { ShopProductDetails } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Orbit } from "@/components/fx/orbit";
 import { Pic } from "@/components/fx/pic";
 import { Quantity } from "@/components/fx/quantity";
 import { addWithNotice } from "@/components/shop/add-to-cart";
 import { ProductCard } from "@/components/shop/product-card";
+import { OldPrice } from "@/components/shop/product-price";
+import { useShop } from "@/components/shop/shop-data";
 import { StockLabel } from "@/components/shop/stock-label";
 import { WhatsAppLink } from "@/components/shop/whatsapp-link";
-import { price } from "@/lib/format";
-import { useHydrated } from "@/lib/mock/create-store";
-import { deliveryOptions } from "@/lib/mock/settings";
+import { FALLBACK_TILE, MAX_QUANTITY, toggleWishlist, useIsSaved } from "@/lib/cart";
 import {
-  canBuy,
-  lowestPrice,
-  toggleWishlist,
-  unitLimit,
-  useCategories,
-  useReviews,
-  useShopProducts,
-  useWishlist,
-} from "@/lib/mock/stores";
-import type { Product } from "@/lib/mock/types";
+  canOrder,
+  centsText,
+  colourStock,
+  firstColour,
+  isPhoneSlug,
+  oldPriceOf,
+  quickVariant,
+  variantOf,
+} from "@/lib/catalogue";
 import { AddedDrawer } from "./added-drawer";
 import { CompareTable } from "./compare-table";
-import { Reviews, Stars } from "./reviews";
 
-export function ProductPage({ id }: { id: string }) {
-  const products = useShopProducts();
-  const hydrated = useHydrated();
-  const product = products.find((p) => p.id === id);
-
-  if (!product) {
-    // A product made in the admin only exists in this browser, so wait for it before saying no.
-    if (!hydrated) return <div style={{ minHeight: "80vh" }} />;
-    return (
-      <div className="wrap empty" style={{ paddingBlock: 96 }}>
-        <Orbit style={{ width: 150, color: "#C6CEE4" }} />
-        <h1 className="h2">We can’t find that product</h1>
-        <p className="mut">It may have been taken off the shop.</p>
-        <Link href="/products" className="btn pri">
-          See all products
-        </Link>
-      </div>
-    );
-  }
-  return <Details product={product} products={products} />;
-}
-
-function Details({ product, products }: { product: Product; products: Product[] }) {
+export function ProductPage({ product }: { product: ShopProductDetails }) {
   const router = useRouter();
-  const category = useCategories().find((c) => c.id === product.categoryId);
-  const saved = useWishlist().includes(product.id);
-  const reviews = useReviews().filter((r) => r.productId === product.id);
-  const [colourIndex, setColourIndex] = useState(0);
-  const [photo, setPhoto] = useState<string | null>(null);
-  const [sizeLabel, setSizeLabel] = useState(product.sizes[0]?.label ?? "");
-  const [wanted, setWanted] = useState(1);
+  const { products } = useShop();
+  const saved = useIsSaved(product.id);
+  const [colour, setColour] = useState(() => firstColour(product));
+  const [photo, setPhoto] = useState(0);
+  const [sizeId, setSizeId] = useState("");
+  const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(0);
 
-  const colour = product.colours[colourIndex] ?? product.colours[0];
-  const size = product.sizes.find((s) => s.label === sizeLabel) ?? product.sizes[0];
-  const cost = product.priceOnRequest ? null : (size?.price ?? null);
-  const limit = unitLimit(product, size?.label ?? "");
-  const quantity = Math.max(1, Math.min(wanted, limit));
-  const buyable = canBuy(product) && cost !== null;
-  const soldOut = buyable && limit < 1;
-  const addLabel = soldOut
-    ? size?.label
-      ? `${size.label} is sold out`
-      : "Sold out"
-    : product.stock === "pre_order"
-      ? "Pre-order"
-      : "Add to cart";
-  const shownPrice =
-    cost === null
-      ? lowestPrice(product) === null
-        ? "Price on request"
-        : "Not priced yet"
-      : price(cost);
+  // The picked version stays while it can be ordered in this colour. Otherwise the cheapest one.
+  const isOn = (id: string) => Boolean(variantOf(product, colour.id, id)?.available);
+  const size =
+    product.sizes.find((s) => s.id === sizeId && isOn(s.id)) ??
+    product.sizes.find((s) => s.id === quickVariant(product, colour.id)?.sizeId) ??
+    product.sizes.find((s) => isOn(s.id)) ??
+    product.sizes[0];
+  const cents = size?.priceCents ?? null;
+  const oldPrice = oldPriceOf(size);
+  const stock = colourStock(product, colour.id);
+  const variant =
+    size && cents !== null && isOn(size.id) ? variantOf(product, colour.id, size.id) : null;
+  const shownPrice = cents !== null ? centsText(cents) : "Price on request";
+  const tile = colour.tile ?? FALLBACK_TILE;
+  const memory = isPhoneSlug(product.category.slug);
+  const labels = product.sizes.map((s) => s.label).filter(Boolean);
+  const intro = product.summary || product.description;
+  const about = product.summary && product.description;
 
-  // One thumbnail per photo. Colours that share a group photo share a thumbnail.
-  const thumbs = product.colours.flatMap((c, i) =>
-    [c.image, ...(c.moreImages ?? [])].map((image) => ({
-      image,
-      tile: c.tile,
-      colour: i,
-      name: c.name,
-    })),
-  );
-  const photos = thumbs.filter((t, i) => thumbs.findIndex((x) => x.image === t.image) === i);
-  const shown = photo ?? colour.image;
-
-  const line = { productId: product.id, colour: colour.name, size: size?.label ?? "", quantity };
-  const add = () => setAdded(addWithNotice(line));
+  const add = () => variant && setAdded(addWithNotice(variant.id, quantity));
   const question = `Hi Fonex, I have a question about the ${product.name} (${[colour.name, size?.label].filter(Boolean).join(", ")}).`;
 
-  const specs = product.specs.filter((s) => s.value);
   const highlights = [
-    product.screenInches && { value: `${product.screenInches}″`, unit: "", label: "Screen" },
+    product.screenInches && {
+      value: `${product.screenInches}″`,
+      unit: "",
+      label: "Screen",
+    },
     {
       value: product.specs.find((s) => s.label === "Main camera")?.value.split(" ")[0] ?? "",
       unit: "",
       label: "Main camera",
     },
-    product.batteryMah && { value: String(product.batteryMah), unit: "mAh", label: "Battery" },
+    product.batteryMah && {
+      value: String(product.batteryMah),
+      unit: "mAh",
+      label: "Battery",
+    },
   ].filter((h): h is { value: string; unit: string; label: string } => Boolean(h && h.value));
 
   const related = [
-    ...products.filter((p) => p.categoryId === "audio"),
-    ...products.filter((p) => p.categoryId === product.categoryId),
+    ...products.filter((p) => p.category.slug === "audio"),
+    ...products.filter((p) => p.category.slug === product.category.slug),
     ...products,
   ]
-    .filter((p, i, all) => p.id !== product.id && all.indexOf(p) === i && canBuy(p))
+    .filter((p, i, all) => p.id !== product.id && all.indexOf(p) === i && canOrder(p))
     .slice(0, 4);
 
   return (
@@ -123,31 +91,33 @@ function Details({ product, products }: { product: Product; products: Product[] 
       <section className="wrap pdpsec" style={{ paddingBlock: "28px 64px" }}>
         <nav aria-label="Breadcrumb" className="sm mut no-m" style={{ marginBottom: 20 }}>
           <Link href="/">Home</Link> /{" "}
-          <Link href={`/products?category=${product.categoryId}`}>{category?.name ?? "Shop"}</Link>{" "}
+          <Link href={`/products?category=${product.category.slug}`}>{product.category.name}</Link>{" "}
           / {product.name}
         </nav>
         <div className="pdp">
           <div>
-            <div className="stagep" style={{ background: colour.tile }}>
-              {!product.bleed && <Orbit />}
-              <Pic src={shown} alt={`${product.name} in ${colour.name.toLowerCase()}`} eager />
+            <div className="stagep" style={{ background: tile }}>
+              <Orbit />
+              <Pic
+                key={colour.images[photo]}
+                src={colour.images[photo]}
+                alt={`${product.name} in ${colour.name.toLowerCase()}`}
+                eager
+              />
             </div>
-            {photos.length > 1 && (
+            {colour.images.length > 1 && (
               <div className="ths" role="group" aria-label="Product photos">
-                {photos.map((t) => (
+                {colour.images.map((image, i) => (
                   <button
-                    key={t.image}
+                    key={image}
                     type="button"
-                    className={t.image === shown ? "on" : undefined}
-                    style={{ background: t.tile }}
-                    aria-label={`Photo, ${t.name.toLowerCase()}`}
-                    aria-pressed={t.image === shown}
-                    onClick={() => {
-                      if (colour.image !== t.image) setColourIndex(t.colour);
-                      setPhoto(t.image);
-                    }}
+                    className={i === photo ? "on" : undefined}
+                    style={{ background: tile }}
+                    aria-label={`Photo ${i + 1} of ${colour.images.length}`}
+                    aria-pressed={i === photo}
+                    onClick={() => setPhoto(i)}
                   >
-                    <Pic src={t.image} />
+                    <Pic src={image} />
                   </button>
                 ))}
               </div>
@@ -155,12 +125,10 @@ function Details({ product, products }: { product: Product; products: Product[] 
           </div>
           <div className="stack" style={{ gap: 22 }}>
             <div className="row between">
-              {product.brand === "KXD" ? (
+              {product.brand?.slug === "kxd" ? (
                 <Pic src="/shop/kxd.webp" alt="KXD" style={{ height: 17 }} />
               ) : (
-                <span className="b mut">
-                  {product.brand === "Other" ? category?.name : product.brand}
-                </span>
+                <span className="b mut">{product.brand?.name ?? product.category.name}</span>
               )}
               <button
                 type="button"
@@ -175,57 +143,49 @@ function Details({ product, products }: { product: Product; products: Product[] 
             <h1 className="h1" style={{ marginTop: -14 }}>
               {product.name}
             </h1>
-            <div className="row wr" style={{ gap: "8px 14px" }}>
-              {reviews.length > 0 && (
-                <Stars value={reviews.reduce((n, r) => n + r.stars, 0) / reviews.length} />
-              )}
-              <a href="#reviews" className="sm link">
-                {reviews.length
-                  ? `${reviews.length} ${reviews.length === 1 ? "review" : "reviews"}`
-                  : "No reviews yet"}
-              </a>
-            </div>
-            <p className="lead">{product.description}</p>
+            {intro && <p className="lead">{intro}</p>}
             <div className="row between wr">
-              <strong className="disp" style={{ fontSize: cost === null ? 24 : 34 }}>
+              <strong className="disp" style={{ fontSize: cents === null ? 24 : 34 }}>
                 {shownPrice}
+                <OldPrice text={oldPrice} />
               </strong>
-              <StockLabel stock={product.stock} />
+              <StockLabel stock={stock} />
             </div>
             <div>
               <p className="lab" style={{ marginBottom: 12 }}>
                 Colour: <span style={{ fontWeight: 500 }}>{colour.name}</span>
               </p>
               <div className="row wr" style={{ gap: 16, paddingLeft: 4 }}>
-                {product.colours.map((c, i) => (
+                {product.colours.map((c) => (
                   <button
-                    key={c.name}
+                    key={c.id}
                     type="button"
-                    className={i === colourIndex ? "sw l on" : "sw l"}
+                    className={c === colour ? "sw l on" : "sw l"}
                     style={{ background: c.swatch }}
                     aria-label={c.name}
-                    aria-pressed={i === colourIndex}
+                    aria-pressed={c === colour}
                     onClick={() => {
-                      setColourIndex(i);
-                      setPhoto(null);
+                      setColour(c);
+                      setPhoto(0);
                     }}
                   />
                 ))}
               </div>
             </div>
-            {product.sizes.length > 0 && product.sizes.some((s) => s.label) && (
+            {labels.length > 0 && (
               <div>
                 <p className="lab" style={{ marginBottom: 10 }}>
-                  Memory and storage
+                  {memory ? "Memory and storage" : "Version"}
                 </p>
                 <div className="row wr" style={{ gap: 10 }}>
                   {product.sizes.map((s) => (
                     <button
-                      key={s.label}
+                      key={s.id}
                       type="button"
+                      disabled={!isOn(s.id)}
                       className={s === size ? "chip ln on" : "chip ln"}
                       aria-pressed={s === size}
-                      onClick={() => setSizeLabel(s.label)}
+                      onClick={() => setSizeId(s.id)}
                     >
                       {s.label}
                     </button>
@@ -233,46 +193,43 @@ function Details({ product, products }: { product: Product; products: Product[] 
                 </div>
               </div>
             )}
-            {buyable ? (
+            {variant ? (
               <>
                 <div className="row" style={{ alignItems: "stretch" }}>
-                  <Quantity value={quantity} onChange={setWanted} max={limit} tall />
-                  <button
-                    type="button"
-                    className="btn pri"
-                    style={{ flex: 1 }}
-                    disabled={soldOut}
-                    onClick={add}
-                  >
-                    {addLabel}
+                  <Quantity value={quantity} onChange={setQuantity} max={MAX_QUANTITY} tall />
+                  <button type="button" className="btn pri" style={{ flex: 1 }} onClick={add}>
+                    Add to cart
                   </button>
                 </div>
-                {!soldOut && limit <= 5 && (
-                  <p className="sm b" style={{ color: "var(--warn)", marginTop: -10 }}>
-                    Only {limit} left{size?.label ? ` in ${size.label}` : ""}
-                  </p>
-                )}
                 <button
                   type="button"
                   className="btn amb"
-                  disabled={soldOut}
                   onClick={() => {
-                    addWithNotice(line);
+                    addWithNotice(variant.id, quantity);
                     router.push("/checkout");
                   }}
                 >
                   Buy now
                 </button>
+                {stock === "pre_order" && (
+                  <p className="sm mut" style={{ marginTop: -8 }}>
+                    Order now and we’ll deliver it when it arrives.
+                  </p>
+                )}
               </>
             ) : (
-              <Link href={`/contact?product=${product.id}`} className="btn pri">
-                {product.stock === "out_of_stock" ? "Ask when it’s back" : "Ask for the price"}
+              <Link href={`/contact?product=${product.slug}`} className="btn pri">
+                {stock === "out_of_stock" ? "Ask when it’s back" : "Ask for the price"}
               </Link>
             )}
             <WhatsAppLink message={question}>Ask about it on WhatsApp</WhatsAppLink>
             <ul
               className="stack sm"
-              style={{ gap: 14, borderTop: "1px solid #DDE2EE", paddingTop: 22 }}
+              style={{
+                gap: 14,
+                borderTop: "1px solid #DDE2EE",
+                paddingTop: 22,
+              }}
             >
               <li className="row" style={{ alignItems: "flex-start" }}>
                 <Icon name="shield" />
@@ -280,12 +237,14 @@ function Details({ product, products }: { product: Product; products: Product[] 
                   <b>Genuine.</b> Sourced directly and quality-checked.
                 </span>
               </li>
-              <li className="row" style={{ alignItems: "flex-start" }}>
-                <Icon name="truck" />
-                <span>
-                  <b>Delivery.</b> {deliveryOptions.deliver.note}
-                </span>
-              </li>
+              {product.warranty && (
+                <li className="row" style={{ alignItems: "flex-start" }}>
+                  <Icon name="check" />
+                  <span>
+                    <b>Warranty.</b> {product.warranty}
+                  </span>
+                </li>
+              )}
               <li className="row" style={{ alignItems: "flex-start" }}>
                 <Icon name="wrench" />
                 <span>
@@ -314,25 +273,11 @@ function Details({ product, products }: { product: Product; products: Product[] 
       )}
 
       <section className="wrap sec">
-        <div className="why">
-          {product.id === "kxd-a5" ? (
-            <div className="stack" style={{ gap: 18 }}>
-              <h2 className="h2">Built for full days</h2>
-              <p className="lead">
-                The KXD A5 pairs a large HD display with a high-capacity battery, so calls, video
-                and messages keep going. The flat back and wide camera deck come in black, white,
-                navy and orange.
-              </p>
-              <Pic
-                src="/shop/a5-group.webp"
-                alt="KXD A5 in four colours"
-                style={{ marginTop: 16, width: "100%", maxWidth: 560 }}
-              />
-            </div>
-          ) : (
+        <div className={about ? "why" : undefined}>
+          {about && (
             <div className="stack" style={{ gap: 18 }}>
               <h2 className="h2">About the {product.name}</h2>
-              <p className="lead">{product.description}</p>
+              <p className="lead">{about}</p>
             </div>
           )}
           <div>
@@ -342,13 +287,16 @@ function Details({ product, products }: { product: Product; products: Product[] 
             <table className="tb">
               <tbody>
                 {[
-                  ...specs,
-                  { label: "Colours", value: product.colours.map((c) => c.name).join(", ") },
-                  ...(product.sizes.some((s) => s.label)
+                  ...product.specs,
+                  {
+                    label: "Colours",
+                    value: product.colours.map((c) => c.name).join(", "),
+                  },
+                  ...(labels.length
                     ? [
                         {
-                          label: "Memory and storage",
-                          value: product.sizes.map((s) => s.label).join(", "),
+                          label: memory ? "Memory and storage" : "Versions",
+                          value: labels.join(", "),
                         },
                       ]
                     : []),
@@ -364,8 +312,7 @@ function Details({ product, products }: { product: Product; products: Product[] 
         </div>
       </section>
 
-      {product.categoryId === "phones" && <CompareTable product={product} products={products} />}
-      <Reviews product={product} reviews={reviews} />
+      {product.category.slug === "phones" && <CompareTable product={product} products={products} />}
 
       {related.length > 0 && (
         <section className="wrap sec" style={{ paddingBottom: 80 }}>
@@ -380,36 +327,32 @@ function Details({ product, products }: { product: Product; products: Product[] 
         </section>
       )}
 
-      {buyable && (
+      {variant && (
         <div className="buybar">
           <div>
             <strong className="disp" style={{ fontSize: 20 }}>
               {shownPrice}
+              <OldPrice text={oldPrice} />
             </strong>
-            <p className="sm mut">{colour.name}</p>
+            <p className="sm mut">{[colour.name, size?.label].filter(Boolean).join(", ")}</p>
           </div>
-          <button
-            type="button"
-            className="btn pri"
-            style={{ flex: 1 }}
-            disabled={soldOut}
-            onClick={add}
-          >
-            {addLabel}
+          <button type="button" className="btn pri" style={{ flex: 1 }} onClick={add}>
+            Add to cart
           </button>
         </div>
       )}
       {added > 0 && (
         <AddedDrawer
           item={{
-            ...line,
-            quantity: added,
+            productId: product.id,
             name: product.name,
-            image: colour.image,
-            tile: colour.tile,
-            unitPrice: cost ?? 0,
+            colour: colour.name,
+            size: size?.label ?? "",
+            quantity: added,
+            image: colour.images[0],
+            tile,
+            unitPrice: (cents ?? 0) / 100,
           }}
-          products={products}
           onClose={() => setAdded(0)}
         />
       )}

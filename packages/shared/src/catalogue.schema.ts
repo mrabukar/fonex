@@ -178,6 +178,7 @@ export type ShopProduct = CatalogueOptions & {
   tag: string | null;
   screenInches: number | null;
   batteryMah: number | null;
+  specs: ProductSpec[];
   priceOnRequest: boolean;
   isOffer: boolean;
   stock: ShopStock;
@@ -187,7 +188,6 @@ export type ShopProduct = CatalogueOptions & {
 export type ShopProductDetails = ShopProduct & {
   description: string | null;
   warranty: string | null;
-  specs: ProductSpec[];
 };
 
 export type AdminProduct = ShopProductDetails & {

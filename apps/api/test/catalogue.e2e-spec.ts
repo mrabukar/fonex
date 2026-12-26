@@ -130,6 +130,25 @@ describe('Products', () => {
         expect(JSON.stringify(body)).not.toMatch(/INTERNAL-1|"code"|"visible"/);
     });
 
+    it('leaves out a colour until it has a photo', async () => {
+      const p = await create();
+      const orange = p.variants.filter((v) => v.colourId === p.colours[0].id);
+      const shown = async () =>
+        (await shopper().get(SHOP).expect(200)).body as ShopProduct[];
+      const [before] = await shown();
+      expect(before.colours.map((c) => c.name)).toEqual(['Orange']);
+      expect(before.variants).toHaveLength(orange.length);
+
+      // Navy is still on, but shoppers can't pick it.
+      await admin()
+        .patch(`${ADMIN}/${p.id}/availability`, {
+          available: false,
+          variantIds: orange.map((v) => v.id),
+        })
+        .expect(200);
+      expect((await shown())[0].stock).toBe('out_of_stock');
+    });
+
     it('does not reveal prices when the price is on request', async () => {
       await create({ priceOnRequest: true });
       const one = await shopper().get(`${SHOP}/kxd-a5`).expect(200);

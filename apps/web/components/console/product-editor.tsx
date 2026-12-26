@@ -9,7 +9,7 @@ import { Icon } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
 import { Pic } from "@/components/fx/pic";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { centsText, cheapest, cleanPrice, priceText, toCents } from "@/lib/catalogue";
+import { centsText, cheapest, cleanPrice, isPhoneSlug, priceText, toCents } from "@/lib/catalogue";
 import { colourName } from "@/lib/colour-name";
 import { uploadPhoto } from "@/lib/upload-photo";
 import { LeaveGuard } from "./leave-guard";
@@ -20,7 +20,6 @@ import {
   blankPhoneSpecs,
   check,
   emptyDraft,
-  isPhoneSlug,
   newKey,
   newSize,
   photoSrc,
@@ -632,7 +631,7 @@ function Editor({ product, categories, brands }: Loaded) {
               </button>
               <div style={{ marginTop: 14 }}>
                 {tick("priceOnRequest", "No public price, shoppers ask")}
-                {tick("preOrder", "Pre-order: shoppers order before it arrives")}
+                {tick("preOrder", "Arriving soon: customers can order it before you have it")}
               </div>
 
               <div className="row between wr" style={{ marginTop: 24 }}>

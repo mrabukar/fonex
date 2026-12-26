@@ -362,6 +362,15 @@
 .fx .chip:hover {
   border-color: var(--navy);
 }
+.fx .chip[disabled] {
+  border-style: dashed;
+  color: #667089;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+.fx .chip[disabled]:hover {
+  border-color: var(--line);
+}
 .fx .chip.on {
   border-color: var(--navy);
   background: var(--navy);
@@ -845,6 +854,11 @@
   font-weight: 600;
   font-size: 18px;
   letter-spacing: -0.02em;
+}
+.fx .was {
+  color: var(--text-2);
+  font-size: 0.78em;
+  font-weight: 500;
 }
 .pc .add {
   width: 44px;

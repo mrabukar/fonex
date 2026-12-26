@@ -6,31 +6,27 @@ import { Icon } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
 import { Pic } from "@/components/fx/pic";
 import { addWithNotice } from "@/components/shop/add-to-cart";
-import { defaultSize } from "@/components/shop/product-card";
+import { useShop } from "@/components/shop/shop-data";
+import { FALLBACK_TILE, useCartItems } from "@/lib/cart";
+import { canOrder, firstColour, priceText, quickVariant } from "@/lib/catalogue";
 import { price, total } from "@/lib/format";
-import { canBuy, itemsTotal, lowestPrice, useCartItems } from "@/lib/mock/stores";
-import type { OrderItem, Product } from "@/lib/mock/types";
+import { itemsTotal } from "@/lib/mock/stores";
+import type { OrderItem } from "@/lib/mock/types";
 
-export function AddedDrawer({
-  item,
-  products,
-  onClose,
-}: {
-  item: OrderItem;
-  products: Product[];
-  onClose: () => void;
-}) {
-  const cart = useCartItems();
+export function AddedDrawer({ item, onClose }: { item: OrderItem; onClose: () => void }) {
+  const { products } = useShop();
+  const cart = useCartItems().items;
   // Chosen once, so the suggestion doesn't change when it is added.
   const [extra] = useState(() =>
     products.find(
       (p) =>
-        p.categoryId === "audio" &&
+        p.category.slug === "audio" &&
         p.id !== item.productId &&
-        canBuy(p) &&
+        canOrder(p) &&
         !cart.some((c) => c.productId === p.id),
     ),
   );
+  const extraColour = extra && firstColour(extra);
   const [extraAdded, setExtraAdded] = useState(false);
 
   return (
@@ -71,31 +67,32 @@ export function AddedDrawer({
       >
         Keep shopping
       </button>
-      {extra && (
-        <div style={{ marginTop: "auto", borderTop: "1px solid #DDE2EE", paddingTop: 20 }}>
+      {extra && extraColour && (
+        <div
+          style={{
+            marginTop: "auto",
+            borderTop: "1px solid #DDE2EE",
+            paddingTop: 20,
+          }}
+        >
           <p className="lab" style={{ marginBottom: 14 }}>
-            Add earbuds
+            Goes well with it
           </p>
           <div className="row" style={{ gap: 16 }}>
-            <span className="thumb" style={{ background: extra.colours[0].tile }}>
-              <Pic src={extra.colours[0].image} />
+            <span className="thumb" style={{ background: extraColour.tile ?? FALLBACK_TILE }}>
+              <Pic src={extraColour.images[0]} />
             </span>
             <div style={{ flex: 1 }}>
               <b>{extra.name}</b>
-              <p className="sm mut">{price(lowestPrice(extra) ?? 0)}</p>
+              <p className="sm mut">{priceText(extra)}</p>
             </div>
             <button
               type="button"
               className="btn sec2 s"
               disabled={extraAdded}
               onClick={() => {
-                const count = addWithNotice({
-                  productId: extra.id,
-                  colour: extra.colours[0].name,
-                  size: defaultSize(extra),
-                  quantity: 1,
-                });
-                if (count) setExtraAdded(true);
+                const variant = quickVariant(extra, extraColour.id);
+                if (variant && addWithNotice(variant.id, 1)) setExtraAdded(true);
               }}
             >
               {extraAdded ? "Added" : "Add"}

@@ -2,20 +2,20 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import type { ShopProduct } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
 import { Pic } from "@/components/fx/pic";
 import { addWithNotice } from "@/components/shop/add-to-cart";
-import { defaultSize } from "@/components/shop/product-card";
-import { productPrice } from "@/components/shop/product-price";
+import { ProductPrice } from "@/components/shop/product-price";
 import { StockLabel } from "@/components/shop/stock-label";
-import { canBuy } from "@/lib/mock/stores";
-import type { Product } from "@/lib/mock/types";
+import { FALLBACK_TILE } from "@/lib/cart";
+import { colourStock, firstColour, quickVariant } from "@/lib/catalogue";
 
-export function QuickLook({ product, onClose }: { product: Product; onClose: () => void }) {
-  const [picked, setPicked] = useState(0);
+export function QuickLook({ product, onClose }: { product: ShopProduct; onClose: () => void }) {
+  const [colour, setColour] = useState(() => firstColour(product));
   const [added, setAdded] = useState(false);
-  const colour = product.colours[picked];
+  const variant = quickVariant(product, colour.id);
 
   return (
     <Overlay label={`Quick look: ${product.name}`} className="modal" onClose={onClose}>
@@ -24,61 +24,61 @@ export function QuickLook({ product, onClose }: { product: Product; onClose: () 
         className="ib"
         aria-label="Close"
         onClick={onClose}
-        style={{ position: "absolute", right: 12, top: 12, zIndex: 2, background: "#fff" }}
+        style={{
+          position: "absolute",
+          right: 12,
+          top: 12,
+          zIndex: 2,
+          background: "#fff",
+        }}
       >
         <Icon name="x" size={22} />
       </button>
       <div className="ql">
-        <div className="pic" style={{ background: colour.tile }}>
-          <Pic src={colour.image} alt={`${product.name}, ${colour.name.toLowerCase()}`} />
+        <div className="pic" style={{ background: colour.tile ?? FALLBACK_TILE }}>
+          <Pic src={colour.images[0]} alt={`${product.name}, ${colour.name.toLowerCase()}`} />
         </div>
         <div className="inf">
-          <StockLabel stock={product.stock} />
+          <StockLabel stock={colourStock(product, colour.id)} />
           <h2 className="h2">{product.name}</h2>
-          <p className="mut">{product.description}</p>
+          <p className="mut">{product.summary}</p>
           <strong className="disp" style={{ fontSize: 26 }}>
-            {productPrice(product)}
+            <ProductPrice product={product} />
           </strong>
           <div className="row" style={{ gap: 14, padding: "6px 4px" }}>
-            {product.colours.map((c, i) => (
+            {product.colours.map((c) => (
               <button
-                key={c.name}
+                key={c.id}
                 type="button"
-                className={i === picked ? "sw l on" : "sw l"}
+                className={c === colour ? "sw l on" : "sw l"}
                 style={{ background: c.swatch }}
                 aria-label={c.name}
-                aria-pressed={i === picked}
+                aria-pressed={c === colour}
                 onClick={() => {
-                  setPicked(i);
+                  setColour(c);
                   setAdded(false);
                 }}
               />
             ))}
             <span className="sm b">{colour.name}</span>
           </div>
-          {canBuy(product) ? (
+          {variant ? (
             <button
               type="button"
               className="btn pri"
               onClick={() => {
-                const count = addWithNotice({
-                  productId: product.id,
-                  colour: colour.name,
-                  size: defaultSize(product),
-                  quantity: 1,
-                });
-                if (count) setAdded(true);
+                if (addWithNotice(variant.id, 1)) setAdded(true);
               }}
             >
               {added && <Icon name="check" />}
               {added ? "Added to cart" : "Add to cart"}
             </button>
           ) : (
-            <Link href={`/contact?product=${product.id}`} className="btn pri">
-              Enquire
+            <Link href={`/contact?product=${product.slug}`} className="btn pri">
+              {product.priceOnRequest ? "Ask for the price" : "Ask when it’s back"}
             </Link>
           )}
-          <Link href={`/products/${product.id}`} className="btn sec2">
+          <Link href={`/products/${product.slug}`} className="btn sec2">
             See full details
           </Link>
         </div>

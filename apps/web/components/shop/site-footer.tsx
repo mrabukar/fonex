@@ -7,12 +7,17 @@ import { Icon, type IconName } from "@/components/fx/icon";
 import { Logo } from "@/components/fx/logo";
 import { siteConfig } from "@/lib/content";
 import { supportEmail, supportPhone } from "@/lib/mock/settings";
-import { useCategories } from "@/lib/mock/stores";
+import { useShop } from "./shop-data";
 
 /** Pages where the sign-up band would get in the way of finishing something. */
 const quiet = ["/cart", "/account", "/track"];
 
-const tabs: { label: string; href: string; icon: IconName; on: (path: string) => boolean }[] = [
+const tabs: {
+  label: string;
+  href: string;
+  icon: IconName;
+  on: (path: string) => boolean;
+}[] = [
   { label: "Home", href: "/", icon: "home", on: (p) => p === "/" },
   {
     label: "Shop",
@@ -36,7 +41,7 @@ const tabs: { label: string; href: string; icon: IconName; on: (path: string) =>
 
 export function SiteFooter() {
   const pathname = usePathname();
-  const categories = useCategories();
+  const { categories } = useShop();
   const [joined, setJoined] = useState(false);
 
   return (
@@ -72,7 +77,11 @@ export function SiteFooter() {
                   type="email"
                   required
                   placeholder="Email address"
-                  style={{ flex: "1 1 220px", width: "auto", borderColor: "#45506F" }}
+                  style={{
+                    flex: "1 1 220px",
+                    width: "auto",
+                    borderColor: "#45506F",
+                  }}
                 />
                 <button type="submit" className="btn amb">
                   Join the list
@@ -94,7 +103,7 @@ export function SiteFooter() {
           <div>
             <h3>Shop</h3>
             {categories.map((c) => (
-              <Link key={c.id} href={`/products?category=${c.id}`}>
+              <Link key={c.id} href={`/products?category=${c.slug}`}>
                 {c.name}
               </Link>
             ))}

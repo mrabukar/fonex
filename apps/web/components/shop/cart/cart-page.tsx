@@ -6,28 +6,30 @@ import { Icon } from "@/components/fx/icon";
 import { Orbit } from "@/components/fx/orbit";
 import { Pic } from "@/components/fx/pic";
 import { Quantity } from "@/components/fx/quantity";
+import { LoadFailed } from "@/components/shop/load-failed";
 import { ProductCard } from "@/components/shop/product-card";
+import { useShop } from "@/components/shop/shop-data";
 import { StockLabel } from "@/components/shop/stock-label";
 import { plural, total } from "@/lib/format";
 import { useHydrated } from "@/lib/mock/create-store";
-import { deliveryOptions, supportPhone } from "@/lib/mock/settings";
+import { supportPhone } from "@/lib/mock/settings";
 import {
-  itemsTotal,
+  type CartLine,
+  MAX_QUANTITY,
   removeFromCart,
   restoreCartLine,
   saveForLater,
   setCartQuantity,
-  unitCount,
   useCart,
   useCartItems,
-  useShopProducts,
-} from "@/lib/mock/stores";
-import type { CartLine } from "@/lib/mock/types";
+} from "@/lib/cart";
+import { itemsTotal, unitCount } from "@/lib/mock/stores";
 
 export function CartPage() {
   const hydrated = useHydrated();
   const lines = useCart();
-  const items = useCartItems();
+  const { items, gone } = useCartItems();
+  const { failed } = useShop();
   const [removed, setRemoved] = useState<{
     line: CartLine;
     index: number;
@@ -37,11 +39,16 @@ export function CartPage() {
 
   if (!hydrated) return <div style={{ minHeight: "80vh" }} />;
 
-  function remove(key: string, name: string, saved = false) {
-    const index = lines.findIndex((l) => l.key === key);
-    setRemoved({ line: lines[index], index, name, saved });
-    if (saved) saveForLater(lines[index].productId);
-    removeFromCart(key);
+  function remove(key: string, name: string, savedProduct?: string) {
+    const index = lines.findIndex((l) => l.variantId === key);
+    setRemoved({
+      line: lines[index],
+      index,
+      name,
+      saved: Boolean(savedProduct),
+    });
+    if (savedProduct) saveForLater(savedProduct);
+    removeFromCart([key]);
   }
 
   const undo = removed && (
@@ -73,9 +80,46 @@ export function CartPage() {
     </div>
   );
 
+  // Things that were switched off or taken down since they were added.
+  const names = [...new Set(gone.flatMap((g) => g.name ?? []))];
+  const goneNote = gone.length > 0 && (
+    <div
+      className="row between wr"
+      role="status"
+      style={{
+        background: "#FFF1D6",
+        color: "#704400",
+        borderRadius: 12,
+        padding: "10px 16px",
+        marginBottom: 20,
+      }}
+    >
+      <span>
+        {names.length ? names.join(", ") : plural(gone.length, "item")} can’t be ordered right now,
+        so {gone.length === 1 ? "it isn’t" : "they aren’t"} in your total.
+      </span>
+      <button
+        type="button"
+        className="btn s"
+        onClick={() => removeFromCart(gone.map((g) => g.variantId))}
+      >
+        Remove from cart
+      </button>
+    </div>
+  );
+
+  if (failed && lines.length)
+    return (
+      <LoadFailed
+        title="Your cart didn’t load"
+        text="Nothing was lost. Check your connection and try again."
+      />
+    );
+
   if (!items.length) {
     return (
       <div className="wrap" style={{ paddingBlock: "44px 72px" }}>
+        {goneNote}
         {undo}
         <EmptyCart />
       </div>
@@ -89,13 +133,14 @@ export function CartPage() {
       <h1 className="h1" style={{ marginBottom: 28 }}>
         Your cart
       </h1>
+      {goneNote}
       <div className="two">
         <div>
           <ul style={{ borderTop: "1px solid #DDE2EE" }}>
             {items.map((item) => (
               <li className="ln" key={item.key}>
                 <Link
-                  href={`/products/${item.productId}`}
+                  href={`/products/${item.product.slug}`}
                   className="thumb"
                   style={{ background: item.tile }}
                   aria-hidden
@@ -105,13 +150,13 @@ export function CartPage() {
                 </Link>
                 <div className="stack" style={{ gap: 6 }}>
                   <h2 className="h4">
-                    <Link href={`/products/${item.productId}`}>{item.name}</Link>
+                    <Link href={`/products/${item.product.slug}`}>{item.name}</Link>
                   </h2>
                   <p className="sm mut">{[item.colour, item.size].filter(Boolean).join(", ")}</p>
                   <StockLabel stock={item.product.stock} />
-                  {item.quantity >= item.max && (
+                  {item.quantity >= MAX_QUANTITY && (
                     <p className="sm mut" role="status">
-                      That’s all we have in stock.
+                      You can order up to {MAX_QUANTITY}. Call us if you need more.
                     </p>
                   )}
                   <div className="row wr no-m" style={{ gap: 20, marginTop: "auto" }}>
@@ -127,7 +172,7 @@ export function CartPage() {
                       type="button"
                       className="link sm"
                       style={{ minHeight: 32 }}
-                      onClick={() => remove(item.key, item.name, true)}
+                      onClick={() => remove(item.key, item.name, item.productId)}
                     >
                       Move to wishlist
                     </button>
@@ -143,7 +188,10 @@ export function CartPage() {
                 </button>
                 <div
                   className="lt stack"
-                  style={{ alignItems: "flex-end", justifyContent: "space-between" }}
+                  style={{
+                    alignItems: "flex-end",
+                    justifyContent: "space-between",
+                  }}
                 >
                   <strong className="disp" style={{ fontSize: 19 }}>
                     {total(item.unitPrice * item.quantity)}
@@ -151,7 +199,7 @@ export function CartPage() {
                   <Quantity
                     value={item.quantity}
                     name={item.name}
-                    max={item.max}
+                    max={MAX_QUANTITY}
                     onChange={(n) => setCartQuantity(item.key, n)}
                   />
                 </div>
@@ -168,7 +216,7 @@ export function CartPage() {
           </div>
           <div className="kv">
             <span>Delivery</span>
-            <span className="mut">From {total(deliveryOptions.deliver.fee)}, or collect free</span>
+            <span className="mut">Chosen at checkout</span>
           </div>
           <div className="kv" style={{ borderTop: "1px solid #C6CEE4", paddingTop: 18 }}>
             <strong className="disp" style={{ fontSize: 20 }}>
@@ -186,7 +234,11 @@ export function CartPage() {
           </Link>
           <p
             className="sm mut row"
-            style={{ alignItems: "flex-start", borderTop: "1px solid #C6CEE4", paddingTop: 18 }}
+            style={{
+              alignItems: "flex-start",
+              borderTop: "1px solid #C6CEE4",
+              paddingTop: 18,
+            }}
           >
             <Icon name="info" />
             <span>Questions before you order? Call {supportPhone.label}.</span>
@@ -209,7 +261,7 @@ export function CartPage() {
 }
 
 function EmptyCart() {
-  const arrivals = [...useShopProducts()].sort((a, b) => b.addedRank - a.addedRank).slice(0, 4);
+  const arrivals = useShop().products.slice(0, 4);
   return (
     <>
       <div className="empty" style={{ paddingBlock: "24px 72px" }}>
@@ -241,9 +293,11 @@ function EmptyCart() {
           </Link>
         </div>
       </div>
-      <div className="head">
-        <h2 className="h2">New arrivals</h2>
-      </div>
+      {arrivals.length > 0 && (
+        <div className="head">
+          <h2 className="h2">New arrivals</h2>
+        </div>
+      )}
       <div className="rail">
         {arrivals.map((p) => (
           <ProductCard key={p.id} product={p} />
