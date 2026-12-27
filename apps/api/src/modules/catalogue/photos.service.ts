@@ -29,15 +29,17 @@ export class PhotosService {
   async discard(urls: string[]) {
     if (!urls.length) return;
     try {
-      const [images, categories, branches] = await Promise.all([
+      const [images, categories, branches, orderItems] = await Promise.all([
         this.prisma.productImage.findMany({ where: { url: { in: urls } } }),
         this.prisma.category.findMany({ where: { imageUrl: { in: urls } } }),
         this.prisma.branch.findMany({ where: { imageUrl: { in: urls } } }),
+        this.prisma.orderItem.findMany({ where: { imageUrl: { in: urls } } }),
       ]);
       const used = new Set([
         ...images.map((image) => image.url),
         ...categories.map((category) => category.imageUrl),
         ...branches.map((branch) => branch.imageUrl),
+        ...orderItems.map((item) => item.imageUrl),
       ]);
       await Promise.all(
         [...new Set(urls)]

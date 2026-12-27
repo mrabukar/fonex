@@ -1,7 +1,7 @@
 // Names are also unique ignoring case, through an index on lower(name) in the migration.
 // Branches are switched off rather than deleted, so past orders can keep theirs.
 model Branch {
-  id        String   @id @default(cuid())
+  id        String          @id @default(cuid())
   name      String
   city      String
   /// Street or landmark, as shoppers would look for it.
@@ -9,7 +9,7 @@ model Branch {
   phone     String?
   whatsapp  String?
   /// 0 is Sunday and 6 is Saturday.
-  openDays  Int[]    @default([])
+  openDays  Int[]           @default([])
   /// Mogadishu time, as 08:30.
   opensAt   String?
   closesAt  String?
@@ -17,10 +17,11 @@ model Branch {
   longitude Float?
   imageUrl  String?
   /// Only a branch with an address, a number, opening hours and a map position can be on.
-  active    Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  active    Boolean         @default(false)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
   products  ProductBranch[]
+  orders    Order[]
 
   @@map("branch")
 }

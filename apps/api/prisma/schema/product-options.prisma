@@ -49,14 +49,15 @@ model ProductSize {
 
 /// One colour in one size. Holding productId here lets the database refuse a colour and size from different products.
 model ProductVariant {
-  id        String        @id @default(cuid())
-  productId String
-  product   Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
-  colourId  String
-  colour    ProductColour @relation(fields: [colourId, productId], references: [id, productId], onDelete: Cascade)
-  sizeId    String
-  size      ProductSize   @relation(fields: [sizeId, productId], references: [id, productId], onDelete: Cascade)
-  available Boolean       @default(true)
+  id         String        @id @default(cuid())
+  productId  String
+  product    Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  colourId   String
+  colour     ProductColour @relation(fields: [colourId, productId], references: [id, productId], onDelete: Cascade)
+  sizeId     String
+  size       ProductSize   @relation(fields: [sizeId, productId], references: [id, productId], onDelete: Cascade)
+  available  Boolean       @default(true)
+  orderItems OrderItem[]
 
   @@unique([colourId, sizeId])
   @@index([productId])

@@ -12,3 +12,4 @@ export * from "./photo.schema";
 export * from "./homepage.schema";
 export * from "./delivery.schema";
 export * from "./branch.schema";
+export * from "./order.schema";

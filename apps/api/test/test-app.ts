@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { ZodValidationPipe } from 'nestjs-zod';
 import request from 'supertest';
@@ -20,9 +20,10 @@ export async function startTestApp() {
   const module = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
-  const app: INestApplication<App> = module.createNestApplication({
+  const app = module.createNestApplication<NestExpressApplication<App>>({
     bodyParser: false,
   });
+  app.set('trust proxy', 'loopback');
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ZodValidationPipe());
   // One port for every request. A new one each time can land on another program's.

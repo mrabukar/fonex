@@ -216,6 +216,10 @@ export class CatalogueService {
     try {
       await this.prisma.product.delete({ where: { id } });
     } catch (error) {
+      if (this.isCode(error, 'P2003'))
+        throw new ConflictException(
+          'This product has orders, so it can’t be deleted. Hide it instead.',
+        );
       throw this.toHttpError(error);
     }
     await this.photos.discard(

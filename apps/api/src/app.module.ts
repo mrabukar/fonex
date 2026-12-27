@@ -13,6 +13,7 @@ import { PartnersModule } from './modules/partners/partners.module';
 import { NewsModule } from './modules/news/news.module';
 import { BranchesModule } from './modules/branches/branches.module';
 import { DeliveryModule } from './modules/delivery/delivery.module';
+import { OrdersModule } from './modules/orders/orders.module';
 import { HomepageModule } from './modules/homepage/homepage.module';
 import { HomepageSlidesModule } from './modules/homepage-slides/homepage-slides.module';
 
@@ -29,6 +30,7 @@ import { HomepageSlidesModule } from './modules/homepage-slides/homepage-slides.
     NewsModule,
     BranchesModule,
     DeliveryModule,
+    OrdersModule,
     HomepageModule,
     HomepageSlidesModule,
   ],
