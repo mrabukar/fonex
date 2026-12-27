@@ -1,9 +1,7 @@
-import type { ShopProduct } from "@fonex/shared";
+import { MAX_QUANTITY, type ShopProduct } from "@fonex/shared";
 import { useShop } from "@/components/shop/shop-data";
 import { createStore } from "./mock/create-store";
 
-/** The most of one colour and version that fits in a cart. */
-export const MAX_QUANTITY = 10;
 export const FALLBACK_TILE = "#F4F6FB";
 
 /** Only the choice is kept on the device. Names, photos and prices always come from the shop. */
@@ -62,7 +60,8 @@ export function useCartItems() {
   const items = lines.flatMap(({ variantId, quantity }) => {
     const found = findVariant(products, variantId);
     if (!found || !found.variant.available || found.size.priceCents === null) return [];
-    const { product, colour, size } = found;
+    const { product, colour } = found;
+    const size = { ...found.size, priceCents: found.size.priceCents };
     return [
       {
         key: variantId,
@@ -72,7 +71,8 @@ export function useCartItems() {
         colour: colour.name,
         size: size.label,
         quantity,
-        unitPrice: size.priceCents! / 100,
+        unitCents: size.priceCents,
+        unitPrice: size.priceCents / 100,
         image: colour.images[0],
         tile: colour.tile ?? FALLBACK_TILE,
       },

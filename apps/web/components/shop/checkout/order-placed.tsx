@@ -1,67 +1,144 @@
+"use client";
+
+import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { Orbit } from "@/components/fx/orbit";
-import { Pic } from "@/components/fx/pic";
+import { toast } from "sonner";
+import { Icon } from "@/components/fx/icon";
+import { Logo } from "@/components/fx/logo";
 import { OrderItems } from "@/components/shop/order-items";
 import { WhatsAppLink } from "@/components/shop/whatsapp-link";
-import { total } from "@/lib/format";
-import { orderTotal } from "@/lib/mock/stores";
-import type { Order } from "@/lib/mock/types";
+import { FALLBACK_TILE } from "@/lib/cart";
+import { date, total } from "@/lib/format";
+import type { Placed } from "./last-order";
+import { mainItem, OrderRing } from "./order-ring";
+import { ticketPicture } from "./ticket-picture";
 
-export function OrderPlaced({ order }: { order: Order }) {
+export function OrderPlaced({ placed }: { placed: Placed }) {
+  const { order, place, directions } = placed;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+
+  const due = total(order.totalCents / 100);
+  const main = mainItem(order.items);
+  const collect = order.deliveryType === "collect";
+  const message = [
+    `My Fonex order ${order.number}`,
+    ...order.items.map(
+      (i) => `${i.quantity} x ${[i.name, i.colour, i.size].filter(Boolean).join(", ")}`,
+    ),
+    `${collect ? "Collect from" : "Deliver to"}: ${place}`,
+    `To pay: ${due}`,
+  ].join("\n");
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(order.number);
+      toast.success("Order number copied");
+    } catch {
+      toast("Press and hold the number to copy it.");
+    }
+  }
+
+  async function save() {
+    const picture = await ticketPicture(placed).catch(() => null);
+    if (!picture) return void toast.error("The picture wasn’t made. Take a screenshot instead.");
+    const url = URL.createObjectURL(picture);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `Fonex ${order.number}.png`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
   return (
-    <main className="wrap" style={{ paddingBlock: "56px 88px" }}>
-      <div className="track">
-        <div className="stack" style={{ gap: 20, alignItems: "flex-start" }}>
-          <h1 className="h1">Thank you. Your order is in.</h1>
-          <p className="lead">
-            Order <b style={{ color: "#0B1226" }}>{order.id}</b>. We will contact you on{" "}
-            {order.customer.phone} to confirm{" "}
-            {order.delivery.type === "collect" ? "when to collect it" : "delivery"}.
+    <main className="placed">
+      <div className="wrap">
+        <div className="thanks">
+          <OrderRing image={main.imageUrl} tile={main.tile ?? FALLBACK_TILE} reached={3} closed />
+          <h1 className="h1" ref={heading} tabIndex={-1} style={{ outline: 0 }}>
+            <span>Thank you, {order.customerName.split(/\s+/)[0]}.</span> Your order is in.
+          </h1>
+          <p>
+            We call <b>{order.customerPhone}</b> to confirm.{" "}
+            {collect
+              ? "Wait for our call before you travel."
+              : `Then we bring it to ${order.district}.`}
           </p>
-          <div className="row wr">
-            <Link href={`/track?order=${order.id}`} className="btn pri">
-              Track this order
-            </Link>
-            <Link href="/products" className="btn sec2">
-              Keep shopping
-            </Link>
-            <WhatsAppLink message={`Hi Fonex, I have a question about my order ${order.id}.`}>
+          <p>
+            Something wrong?{" "}
+            <WhatsAppLink
+              className="ask"
+              message={`Hi Fonex, I have a question about my order ${order.number}.`}
+            >
               WhatsApp us
             </WhatsAppLink>
-          </div>
-          <div
-            className="stack"
-            style={{ width: "100%", borderTop: "1px solid #DDE2EE", marginTop: 16, paddingTop: 20 }}
-          >
-            <OrderItems items={order.items} />
-            <div className="kv" style={{ paddingTop: 12, borderTop: "1px solid #DDE2EE" }}>
-              <span>Delivery</span>
-              <span>{order.delivery.fee ? total(order.delivery.fee) : "Free"}</span>
-            </div>
-            <div className="kv b">
-              <span>Total</span>
-              <span>{total(orderTotal(order))}</span>
-            </div>
-          </div>
+          </p>
         </div>
-        <div
-          style={{
-            background: "#12144F",
-            borderRadius: 28,
-            minHeight: 540,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            position: "relative",
-            overflow: "hidden",
-          }}
-        >
-          <Orbit style={{ position: "absolute", width: "78%", maxWidth: 440 }} />
-          <Pic
-            src={order.items[0].image}
-            eager
-            style={{ height: 330, maxWidth: "60%", objectFit: "contain", position: "relative" }}
-          />
+        <div className="stack" style={{ gap: 16, minWidth: 0 }}>
+          <section className="ticket" aria-label="Your order ticket">
+            <div className="row between">
+              <Logo />
+              <span className="sm mut">{date(String(order.createdAt))}</span>
+            </div>
+            <div>
+              <p className="sm mut">Order number</p>
+              <div className="row between wr" style={{ columnGap: 16 }}>
+                <strong className="disp order-no">{order.number}</strong>
+                <button type="button" className="link" style={{ minHeight: 44 }} onClick={copy}>
+                  Copy<span className="sr"> order number</span>
+                </button>
+              </div>
+            </div>
+            <OrderItems
+              items={order.items.map((item) => ({
+                ...item,
+                unitPrice: item.unitCents / 100,
+                image: item.imageUrl,
+                tile: item.tile ?? FALLBACK_TILE,
+              }))}
+            />
+            {!collect && (
+              <div className="kv">
+                <span>Delivery</span>
+                <b>{order.deliveryCents ? total(order.deliveryCents / 100) : "Free"}</b>
+              </div>
+            )}
+            <div className="tear" />
+            <div className="row between end">
+              <div style={{ minWidth: 0 }}>
+                <p className="sm mut">{collect ? "Collect from" : "Deliver to"}</p>
+                <b>{place}</b>
+              </div>
+              <div className="pay">
+                <p className="sm mut">{collect ? "Pay when you collect" : "Pay on delivery"}</p>
+                <strong className="disp">{due}</strong>
+              </div>
+            </div>
+          </section>
+          <div className="ticket-acts">
+            <button type="button" className="btn inv" onClick={save}>
+              <Icon name="image" />
+              Save as picture
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(message)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn inv"
+            >
+              <Icon name="chat" />
+              Share on WhatsApp
+            </a>
+            {directions && (
+              <a href={directions} target="_blank" rel="noreferrer" className="btn inv">
+                <Icon name="pin" />
+                Directions
+              </a>
+            )}
+            <Link href="/products" className="btn amb">
+              Keep shopping
+            </Link>
+          </div>
         </div>
       </div>
     </main>

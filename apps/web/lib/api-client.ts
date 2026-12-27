@@ -9,11 +9,14 @@ const API_URL =
 
 export class ApiError extends Error {
   status: number;
+  /** Everything the API said, for screens that need more than the message. */
+  body: unknown;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, body?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -52,7 +55,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new ApiError(res.status, extractMessage(body, res.statusText));
+    throw new ApiError(res.status, extractMessage(body, res.statusText), body);
   }
 
   if (res.status === 204) return undefined as T;

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { ShopProductDetails } from "@fonex/shared";
+import { MAX_QUANTITY, type ShopProductDetails } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Orbit } from "@/components/fx/orbit";
 import { Pic } from "@/components/fx/pic";
@@ -14,7 +14,7 @@ import { OldPrice } from "@/components/shop/product-price";
 import { useShop } from "@/components/shop/shop-data";
 import { StockLabel } from "@/components/shop/stock-label";
 import { WhatsAppLink } from "@/components/shop/whatsapp-link";
-import { FALLBACK_TILE, MAX_QUANTITY, toggleWishlist, useIsSaved } from "@/lib/cart";
+import { FALLBACK_TILE, toggleWishlist, useIsSaved } from "@/lib/cart";
 import {
   canOrder,
   centsText,

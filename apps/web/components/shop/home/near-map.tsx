@@ -30,7 +30,7 @@ const badge = (inside: string) => `
 const LETTER =
   '<path class="letter" d="M23.200 33.500V22.700h7.600M23.200 28.200h5.600"/><circle cx="35.300" cy="20.900" r="1.500" fill="#fff"/>';
 
-const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const narrow = () => window.matchMedia("(max-width: 860px)").matches;
 /** The controls cover this much of the left side. */
 const TOOLS = 94;
@@ -40,7 +40,7 @@ const edges = (): L.FitBoundsOptions => ({
   paddingBottomRight: [12, 12],
 });
 
-function icon(name: string, count: number, on: boolean) {
+export function icon(name: string, count: number, on: boolean) {
   const html = document.createElement("div");
   html.innerHTML = badge(
     count > 1 ? `<text class="many" x="28" y="33.500">${count}</text>` : LETTER,
@@ -58,7 +58,7 @@ function icon(name: string, count: number, on: boolean) {
 }
 
 /** React can run the effects again just after the map was removed. Then there is nothing to draw on. */
-const removed = (map: L.Map) => !map.getPane("markerPane");
+export const removed = (map: L.Map) => !map.getPane("markerPane");
 
 /** The map can go one step further out than the whole country, whatever the screen size. */
 function furthest(map: L.Map) {
@@ -66,7 +66,7 @@ function furthest(map: L.Map) {
   map.setMinZoom(map.getBoundsZoom(COUNTRY, false, L.point(24, narrow() ? 172 : 84)) - 1);
 }
 
-function group(map: L.Map, branches: Pinned[]) {
+export function group(map: L.Map, branches: Pinned[]) {
   const groups: Pinned[][] = [];
   for (const branch of branches) {
     const here = map.latLngToLayerPoint(branch.at);

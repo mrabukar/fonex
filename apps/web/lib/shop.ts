@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { connection } from "next/server";
 import type {
+  DeliveryRegion,
   ShopBranch,
   ShopHomepage,
   ShopListItem,
@@ -62,5 +63,16 @@ export async function loadHomepage(): Promise<ShopHomepage> {
   } catch (err) {
     console.error("The homepage choices didn't load", err);
     return { headline: null, hidden: [], banner: [], featured: [] };
+  }
+}
+
+/** Where Fonex delivers, or null when the list didn't load. */
+export async function loadDelivery(): Promise<DeliveryRegion[] | null> {
+  await connection();
+  try {
+    return await apiClient.get<DeliveryRegion[]>("/api/delivery");
+  } catch (err) {
+    console.error("The delivery places didn't load", err);
+    return null;
   }
 }

@@ -200,26 +200,6 @@ export function orderTitle(order: Order) {
   return first.quantity > 1 ? `${first.name}, ${first.quantity} units` : first.name;
 }
 
-export function placeOrder(
-  details: Pick<Order, "customer" | "delivery" | "payment" | "items">,
-): Order {
-  const now = new Date().toISOString();
-  const highest = Math.max(0, ...orders.get().map((o) => Number(o.id.slice(3))));
-  const order: Order = {
-    ...details,
-    id: `FX-${String(highest + 1).padStart(6, "0")}`,
-    placedAt: now,
-    stage: "to_confirm",
-    missedCalls: 0,
-    teamNote: "",
-    history: [{ label: "Order placed", at: now }],
-    mine: true,
-  };
-  orders.set((all) => [order, ...all]);
-  cart.set([]);
-  return order;
-}
-
 const nextStage: Partial<Record<OrderStage, { stage: OrderStage; action: string; log: string }>> = {
   to_confirm: {
     stage: "ready",

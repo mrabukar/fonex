@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { SOMALIA, type ShopBranch } from "@fonex/shared";
+import type { ShopBranch } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Orbit } from "@/components/fx/orbit";
 import { Pic } from "@/components/fx/pic";
 import { PlaceSearch } from "@/components/fx/place-search";
 import { useShop } from "@/components/shop/shop-data";
 import {
+  awayText,
   clock,
   directionsLink,
   hoursText,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/branches";
 import { FALLBACK_TILE } from "@/lib/cart";
 import { firstColour, isAt } from "@/lib/catalogue";
+import { findMe } from "@/lib/find-me";
 import { plural } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 
@@ -48,12 +50,6 @@ const SHELF = 4;
 /** A branch named after its city doesn't say it twice. */
 const fullName = (b: ShopBranch, join: string) =>
   b.name === b.city ? b.name : `${b.name}${join}${b.city}`;
-
-function awayText(km: number, from: From) {
-  const where = from.name ? `from ${from.name}` : "from you";
-  if (km < 1) return `Less than 1 km ${where}`;
-  return `About ${km < 100 ? Math.round(km) : Math.round(km / 10) * 10} km ${where}`;
-}
 
 /** Tap a pin to see the branch, or search to find the closest one. */
 export function BranchMap() {
@@ -126,33 +122,17 @@ export function BranchMap() {
     else stage.current?.requestFullscreen().catch(() => {});
   }
 
-  function locate() {
+  async function locate() {
     setLocating(true);
     setMessage("");
-    const failed = (text: string) => {
-      setLocating(false);
-      setMessage(text);
-    };
-    if (!navigator.geolocation) return failed("Search for your city instead.");
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: { latitude, longitude } }) => {
-        setLocating(false);
-        const inside =
-          latitude > SOMALIA.south &&
-          latitude < SOMALIA.north &&
-          longitude > SOMALIA.west &&
-          longitude < SOMALIA.east;
-        if (inside) start({ name: "", at: [latitude, longitude] });
-        else setMessage("You seem to be outside Somalia. Search for a city instead.");
-      },
-      (error) =>
-        failed(
-          error.code === error.PERMISSION_DENIED
-            ? "Your browser didn’t share your location. Search for your city instead."
-            : "Your location wasn’t found. Search for your city instead.",
-        ),
-      { timeout: 12_000, maximumAge: 300_000 },
-    );
+    const at = await findMe();
+    setLocating(false);
+    if (at === "outside") setMessage("You seem to be outside Somalia. Search for a city instead.");
+    else if (at === "refused")
+      setMessage("Your browser didn’t share your location. Search for your city instead.");
+    else if (at === "unknown")
+      setMessage("Your location wasn’t found. Search for your city instead.");
+    else start({ name: "", at });
   }
 
   return (
@@ -285,7 +265,7 @@ function Details({
         {from && (
           <p className="far">
             <Icon name="locate" size={18} />
-            {awayText(kmBetween(from.at, b.at), from)}
+            {awayText(kmBetween(from.at, b.at), from.name)}
           </p>
         )}
         {hours && (

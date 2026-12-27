@@ -81,6 +81,13 @@ export function kmBetween([lat1, lng1]: [number, number], [lat2, lng2]: [number,
   return 12_742 * Math.asin(Math.sqrt(h));
 }
 
+/** The name is empty for the shopper's own location. */
+export function awayText(km: number, name = "") {
+  const where = name ? `from ${name}` : "from you";
+  if (km < 1) return `Less than 1 km ${where}`;
+  return `About ${km < 100 ? Math.round(km) : Math.round(km / 10) * 10} km ${where}`;
+}
+
 /** A WhatsApp chat with a branch. Its number always has the country code. */
 export const whatsAppLink = (number: string, message: string) =>
   `https://wa.me/${number.replace(/\D/g, "")}?text=${encodeURIComponent(message)}`;

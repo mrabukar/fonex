@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { MAX_QUANTITY } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Orbit } from "@/components/fx/orbit";
 import { Pic } from "@/components/fx/pic";
 import { Quantity } from "@/components/fx/quantity";
+import { GoneNote } from "@/components/shop/gone-note";
 import { LoadFailed } from "@/components/shop/load-failed";
 import { ProductCard } from "@/components/shop/product-card";
 import { useShop } from "@/components/shop/shop-data";
@@ -15,7 +17,6 @@ import { useHydrated } from "@/lib/mock/create-store";
 import { supportPhone } from "@/lib/mock/settings";
 import {
   type CartLine,
-  MAX_QUANTITY,
   removeFromCart,
   restoreCartLine,
   saveForLater,
@@ -80,33 +81,7 @@ export function CartPage() {
     </div>
   );
 
-  // Things that were switched off or taken down since they were added.
-  const names = [...new Set(gone.flatMap((g) => g.name ?? []))];
-  const goneNote = gone.length > 0 && (
-    <div
-      className="row between wr"
-      role="status"
-      style={{
-        background: "#FFF1D6",
-        color: "#704400",
-        borderRadius: 12,
-        padding: "10px 16px",
-        marginBottom: 20,
-      }}
-    >
-      <span>
-        {names.length ? names.join(", ") : plural(gone.length, "item")} can’t be ordered right now,
-        so {gone.length === 1 ? "it isn’t" : "they aren’t"} in your total.
-      </span>
-      <button
-        type="button"
-        className="btn s"
-        onClick={() => removeFromCart(gone.map((g) => g.variantId))}
-      >
-        Remove from cart
-      </button>
-    </div>
-  );
+  const goneNote = <GoneNote gone={gone} />;
 
   if (failed && lines.length)
     return (

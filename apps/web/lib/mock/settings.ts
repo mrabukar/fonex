@@ -22,9 +22,6 @@ export const paymentOptions: Record<PaymentMethod, { name: string; note: string 
   on_delivery: { name: "Pay on delivery", note: "Pay when it arrives" },
 };
 
-/** What shoppers can choose at checkout. Add a method here once its provider is connected. */
-export const checkoutPayments: PaymentMethod[] = ["on_delivery"];
-
 export function paymentLabel(method: PaymentMethod, delivery: DeliveryType) {
   return method === "on_delivery" && delivery === "collect"
     ? { name: "Pay when you collect", note: "Pay at the Fonex shop" }
@@ -41,7 +38,7 @@ export const supportPhone = {
 export const supportEmail = "info@fonexsupply.com";
 
 /**
- * While true, checkout says plainly that orders are samples and don't reach Fonex.
- * Set it to false once orders are saved by the API.
+ * While true, the contact form says plainly that messages are samples and don't reach Fonex.
+ * Set it to false once they are saved by the API.
  */
 export const isPreview = true;
