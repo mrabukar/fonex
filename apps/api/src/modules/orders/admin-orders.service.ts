@@ -1,0 +1,215 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  nextStage,
+  orderStageValues,
+  previousStage,
+  toPaginatedResult,
+  type AdminOrder,
+  type AdminOrderList,
+  type OrderCancel,
+  type OrderListQuery,
+  type OrderMove,
+  type OrderStage,
+} from '@fonex/shared';
+import { PrismaService } from '../../prisma/prisma.service';
+import { placedOrderSelect } from './orders.service';
+
+type Who = { id: string; name: string };
+
+// The development database is far away, so a few round trips can take seconds.
+const SAVE_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+
+const rowSelect = {
+  ...placedOrderSelect,
+  missedCalls: true,
+} satisfies Prisma.OrderSelect;
+
+const orderSelect = {
+  ...rowSelect,
+  customerEmail: true,
+  landmark: true,
+  note: true,
+  teamNote: true,
+  paidAt: true,
+  branch: { select: { city: true, address: true } },
+  events: {
+    select: {
+      id: true,
+      type: true,
+      detail: true,
+      userName: true,
+      createdAt: true,
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  },
+} satisfies Prisma.OrderSelect;
+
+const isDone = (stage?: OrderStage) =>
+  stage === 'delivered' || stage === 'cancelled';
+
+@Injectable()
+export class AdminOrdersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findPage(query: OrderListQuery): Promise<AdminOrderList> {
+    const { stage, page, pageSize } = query;
+    const matches = this.matches(query);
+    const where = { ...matches, stage };
+    const [rows, groups] = await Promise.all([
+      this.prisma.order.findMany({
+        where,
+        select: rowSelect,
+        // Orders to confirm come first. At one open stage, the longest wait does.
+        orderBy: [
+          { stage: 'asc' },
+          { createdAt: stage && !isDone(stage) ? 'asc' : 'desc' },
+          { id: 'asc' },
+        ],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.order.groupBy({
+        by: ['stage'],
+        where: matches,
+        _count: true,
+      }),
+    ]);
+    const counts = Object.fromEntries(
+      orderStageValues.map((value) => [
+        value,
+        groups.find((g) => g.stage === value)?._count ?? 0,
+      ]),
+    ) as AdminOrderList['counts'];
+    const total = stage
+      ? counts[stage]
+      : Object.values(counts).reduce((sum, count) => sum + count, 0);
+    return { ...toPaginatedResult(rows, total, page, pageSize), counts };
+  }
+
+  async countWaiting() {
+    return {
+      count: await this.prisma.order.count({ where: { stage: 'to_confirm' } }),
+    };
+  }
+
+  async findOne(number: string): Promise<AdminOrder> {
+    const order = await this.prisma.order.findUnique({
+      where: { number },
+      select: orderSelect,
+    });
+    if (!order) throw this.missing();
+    return order;
+  }
+
+  /** The last step also marks it paid, and going back undoes that. */
+  move(number: string, { from, to }: OrderMove, who: Who) {
+    return this.change(number, from, who, (order) => {
+      const forward = nextStage(order) === to;
+      if (!forward && previousStage(order) !== to)
+        throw new ConflictException('This order can’t go to that step.');
+      return {
+        data: { stage: to, paidAt: to === 'delivered' ? new Date() : null },
+        // A step forward is never "to confirm", and cancelling has its own way.
+        event: {
+          type: forward
+            ? to === 'ready'
+              ? 'confirmed'
+              : (to as 'with_driver' | 'delivered')
+            : 'back',
+        },
+      };
+    });
+  }
+
+  noAnswer(number: string, who: Who) {
+    return this.change(number, 'to_confirm', who, () => ({
+      data: { missedCalls: { increment: 1 } },
+      event: { type: 'no_answer' },
+    }));
+  }
+
+  cancel(number: string, { from, reason }: OrderCancel, who: Who) {
+    return this.change(number, from, who, (order) => {
+      if (isDone(order.stage))
+        throw new ConflictException(
+          'This order is finished, so it can’t be cancelled.',
+        );
+      return {
+        data: { stage: 'cancelled' },
+        event: { type: 'cancelled', detail: reason },
+      };
+    });
+  }
+
+  async setNote(number: string, teamNote: string | null): Promise<AdminOrder> {
+    await this.findOne(number);
+    return this.prisma.order.update({
+      where: { number },
+      data: { teamNote },
+      select: orderSelect,
+    });
+  }
+
+  /** Changes to one order take turns, and each one is saved together with its history. */
+  private change(
+    number: string,
+    from: OrderStage,
+    who: Who,
+    decide: (
+      order: Prisma.OrderGetPayload<{
+        select: { stage: true; deliveryType: true };
+      }>,
+    ) => {
+      data: Prisma.OrderUpdateInput;
+      event: Pick<Prisma.OrderEventCreateWithoutOrderInput, 'type' | 'detail'>;
+    },
+  ): Promise<AdminOrder> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "shop_order" WHERE "number" = ${number} FOR UPDATE`;
+      const order = await tx.order.findUnique({
+        where: { number },
+        select: { stage: true, deliveryType: true },
+      });
+      if (!order) throw this.missing();
+      if (order.stage !== from)
+        throw new ConflictException(
+          'Someone else just changed this order. Check it before you continue.',
+        );
+      const { data, event } = decide(order);
+      return tx.order.update({
+        where: { number },
+        data: {
+          ...data,
+          events: { create: { ...event, userId: who.id, userName: who.name } },
+        },
+        select: orderSelect,
+      });
+    }, SAVE_OPTIONS);
+  }
+
+  private matches({ place, q }: OrderListQuery): Prisma.OrderWhereInput {
+    const where: Prisma.OrderWhereInput = {};
+    if (place === 'deliver') where.deliveryType = 'deliver';
+    else if (place) where.branchId = place;
+    if (q) {
+      // Saved numbers start with +252, but people type 061…
+      const digits = q.replace(/\D/g, '').replace(/^(00252|252|0)/, '');
+      const isNumber = digits.length >= 3 && !/[^\d\s()+.-]/.test(q);
+      where.OR = [
+        { number: { contains: q, mode: 'insensitive' } },
+        { customerName: { contains: q, mode: 'insensitive' } },
+        ...(isNumber ? [{ customerPhone: { contains: digits } }] : []),
+      ];
+    }
+    return where;
+  }
+
+  private missing() {
+    return new NotFoundException('We can’t find that order.');
+  }
+}

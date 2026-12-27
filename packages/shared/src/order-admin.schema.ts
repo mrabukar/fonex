@@ -1,0 +1,89 @@
+import { z } from "zod";
+import type { PaginatedResult } from "./pagination.schema";
+import { orderStageValues, type OrderStage, type PlacedOrder } from "./order.schema";
+
+type Moving = { stage: OrderStage; deliveryType: "deliver" | "collect" };
+
+const path = (order: Moving): OrderStage[] =>
+  order.deliveryType === "collect"
+    ? ["to_confirm", "ready", "delivered"]
+    : ["to_confirm", "ready", "with_driver", "delivered"];
+
+/** A collected order never goes to the driver. Null when there is no step left. */
+export function nextStage(order: Moving): OrderStage | null {
+  const steps = path(order);
+  const at = steps.indexOf(order.stage);
+  return at < 0 ? null : (steps[at + 1] ?? null);
+}
+
+export function previousStage(order: Moving): OrderStage | null {
+  const steps = path(order);
+  return steps[steps.indexOf(order.stage) - 1] ?? null;
+}
+
+export const cancelReasons = [
+  "Didn’t answer",
+  "Changed their mind",
+  "Not in stock",
+  "Wrong or test order",
+] as const;
+
+const stage = z.enum(orderStageValues);
+
+/** `from` is the stage the screen showed, so two people can't move the same order twice. */
+export const orderMoveSchema = z.object({ from: stage, to: stage });
+export type OrderMove = z.output<typeof orderMoveSchema>;
+
+export const orderCancelSchema = z.object({ from: stage, reason: z.enum(cancelReasons) });
+export type OrderCancel = z.output<typeof orderCancelSchema>;
+
+export const orderNoteSchema = z.object({
+  note: z
+    .string()
+    .trim()
+    .max(2000, "Use 2,000 characters or fewer")
+    .transform((text) => text || null),
+});
+
+export const orderListSchema = z.object({
+  stage: stage.optional(),
+  /** "deliver", or the id of the branch where it is collected. */
+  place: z.string().max(60).optional(),
+  q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type OrderListQuery = z.output<typeof orderListSchema>;
+
+export type OrderEventType =
+  | "confirmed"
+  | "with_driver"
+  | "delivered"
+  | "back"
+  | "no_answer"
+  | "cancelled";
+
+export type AdminOrderRow = PlacedOrder & { missedCalls: number };
+
+export type AdminOrder = AdminOrderRow & {
+  customerEmail: string | null;
+  landmark: string | null;
+  /** What the customer wrote for the driver. */
+  note: string | null;
+  teamNote: string | null;
+  paidAt: Date | string | null;
+  branch: { city: string; address: string | null } | null;
+  /** The newest first. */
+  events: {
+    id: string;
+    type: OrderEventType;
+    detail: string | null;
+    userName: string;
+    createdAt: Date | string;
+  }[];
+};
+
+export type AdminOrderList = PaginatedResult<AdminOrderRow> & {
+  /** How many match the search and place at each stage. */
+  counts: Record<OrderStage, number>;
+};

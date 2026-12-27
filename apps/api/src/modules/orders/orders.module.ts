@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { minutes, ThrottlerModule } from '@nestjs/throttler';
+import { AdminOrdersController } from './admin-orders.controller';
+import { AdminOrdersService } from './admin-orders.service';
 import { OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
 
@@ -12,7 +14,7 @@ import { OrdersService } from './orders.service';
         'Too many orders from your connection. Wait 10 minutes, or call us.',
     }),
   ],
-  controllers: [OrdersController],
-  providers: [OrdersService],
+  controllers: [OrdersController, AdminOrdersController],
+  providers: [OrdersService, AdminOrdersService],
 })
 export class OrdersModule {}

@@ -13,7 +13,7 @@ import { newOrderNumber } from './order-number';
 const ATTEMPTS = 3;
 
 /** Lists each field by name, so notes the team adds later can't reach customers by accident. */
-const placedOrderSelect = {
+export const placedOrderSelect = {
   number: true,
   stage: true,
   customerName: true,

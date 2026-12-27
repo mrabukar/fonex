@@ -11,6 +11,16 @@ enum DeliveryType {
   collect
 }
 
+enum OrderEventType {
+  confirmed
+  with_driver
+  delivered
+  /// Someone went back a step.
+  back
+  no_answer
+  cancelled
+}
+
 // The migration also checks that the totals add up and that each delivery type has its details.
 /// Everything the customer saw is copied here, so later changes in the admin never alter an order.
 model Order {
@@ -37,11 +47,18 @@ model Order {
   subtotalCents Int
   deliveryCents Int
   totalCents    Int
+  paidAt        DateTime?
+  /// How often the team called and nobody answered.
+  missedCalls   Int          @default(0)
+  /// Only for the team. Customers never see it.
+  teamNote      String?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   items         OrderItem[]
+  events        OrderEvent[]
 
   @@index([branchId])
+  @@index([stage, createdAt])
   @@map("shop_order")
 }
 
@@ -71,4 +88,21 @@ model OrderItem {
   @@index([variantId])
   @@index([imageUrl])
   @@map("shop_order_item")
+}
+
+/// What the team did with an order. Nothing here is ever changed or removed.
+model OrderEvent {
+  id        String         @id @default(cuid())
+  orderId   String
+  order     Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type      OrderEventType
+  /// Why it was cancelled.
+  detail    String?
+  /// Who did it. The name is a copy, so the history stays right after someone leaves.
+  userId    String
+  userName  String
+  createdAt DateTime       @default(now())
+
+  @@index([orderId])
+  @@map("shop_order_event")
 }
