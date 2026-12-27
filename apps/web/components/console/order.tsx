@@ -1,90 +1,174 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
+import { nextStage, previousStage, type AdminOrder } from "@fonex/shared";
+import { toast } from "sonner";
 import { Icon } from "@/components/fx/icon";
 import { StageMark } from "@/components/fx/orbit";
-import { Overlay } from "@/components/fx/overlay";
 import { Pic } from "@/components/fx/pic";
+import { ApiError, apiClient } from "@/lib/api-client";
 import { dateTime, plural, price, total } from "@/lib/format";
-import { useHydrated } from "@/lib/mock/create-store";
-import { paymentLabel } from "@/lib/mock/settings";
 import {
-  advanceOrder,
-  cancelOrder,
-  itemsTotal,
-  nextStep,
-  orderTotal,
-  unitCount,
-  updateOrder,
-  useOrders,
-} from "@/lib/mock/stores";
-import type { OrderStage } from "@/lib/mock/types";
-import { stageMarks } from "./orders";
+  agoText,
+  eventText,
+  ORDERS,
+  orderChat,
+  ordersChanged,
+  phoneText,
+  paperName,
+  stageMarks,
+  stepText,
+} from "@/lib/orders";
+import { useNow } from "@/lib/use-now";
+import { usePoll } from "@/lib/use-poll";
+import { CancelOrder } from "./cancel-order";
+import { Invoice } from "./invoice";
+import { LeaveGuard } from "./leave-guard";
+import { messageOf } from "./message-of";
 
-const guide: Record<OrderStage, { title: string; text: string }> = {
-  to_confirm: {
-    title: "Call to confirm this order",
-    text: "Check the items, the address and the payment, then mark it confirmed. The customer’s tracking page updates by itself.",
-  },
-  ready: { title: "Pack it and hand it over", text: "Mark it once the driver has the package." },
-  with_driver: {
-    title: "With the driver",
-    text: "The customer sees “On its way to you”. Mark it when it arrives.",
-  },
-  delivered: { title: "Delivered", text: "Nothing left to do on this order." },
-  cancelled: { title: "Cancelled", text: "Nothing left to do on this order." },
-};
+function guide(order: AdminOrder) {
+  const collect = order.deliveryType === "collect";
+  return {
+    to_confirm: {
+      title: `Call ${order.customerName.split(/\s+/)[0]} to confirm`,
+      text: collect
+        ? "Check the items, and agree when they can collect."
+        : "Check the items, the district and the landmark.",
+    },
+    ready: collect
+      ? { title: "Waiting to be collected", text: "Take the payment, then hand it over." }
+      : { title: "Pack it for the driver", text: "Mark it once the driver has it." },
+    with_driver: {
+      title: "On its way",
+      text: "Mark it when it has arrived and the customer has paid.",
+    },
+    delivered: { title: "All done", text: "The customer has the order and has paid." },
+    cancelled: {
+      title: "Cancelled",
+      text: order.events.find((e) => e.type === "cancelled")?.detail ?? "",
+    },
+  }[order.stage];
+}
 
-const previousStage: Partial<Record<OrderStage, OrderStage>> = {
-  ready: "to_confirm",
-  with_driver: "ready",
-  delivered: "with_driver",
-};
-
-export function OrderPage({ id }: { id: string }) {
-  const hydrated = useHydrated();
-  const order = useOrders().find((o) => o.id === id);
+export function OrderPage({ number }: { number: string }) {
+  const now = useNow();
+  const [order, setOrder] = useState<AdminOrder | null>(null);
+  const [failed, setFailed] = useState<{ text: string; missing: boolean } | null>(null);
+  const [saving, setSaving] = useState("");
   const [cancelling, setCancelling] = useState(false);
+  const [invoice, setInvoice] = useState(false);
+  /** Null until someone types. */
+  const [note, setNote] = useState<string | null>(null);
+  const latest = useRef(0);
+  /** Known at once, so a fast second press does nothing. */
+  const sending = useRef(false);
+  const path = `${ORDERS}/${encodeURIComponent(number)}`;
 
-  if (!order) {
-    if (!hydrated) return null;
-    return (
-      <div className="empty">
-        <h1 className="h2">We can’t find that order</h1>
-        <Link href="/admin/orders" className="btn pri">
-          All orders
-        </Link>
-      </div>
-    );
+  const load = useCallback(async () => {
+    const turn = ++latest.current;
+    try {
+      const next = await apiClient.get<AdminOrder>(path);
+      if (turn !== latest.current) return;
+      setOrder(next);
+      setFailed(null);
+    } catch (err) {
+      if (turn !== latest.current) return;
+      setFailed({
+        text: messageOf(err, "The order didn’t load. Check your connection and try again."),
+        missing: err instanceof ApiError && err.status === 404,
+      });
+    }
+  }, [path]);
+  usePoll(load);
+
+  /** Saves one change. An older answer that is still on its way is ignored. */
+  async function save(what: string, send: () => Promise<AdminOrder>) {
+    if (sending.current) return false;
+    sending.current = true;
+    setSaving(what);
+    latest.current++;
+    try {
+      setOrder(await send());
+      ordersChanged();
+      return true;
+    } catch (err) {
+      toast.error(messageOf(err, "That wasn’t saved. Check your connection and try again."));
+      // Someone else may have changed it, so show how it is now.
+      await load();
+      return false;
+    } finally {
+      sending.current = false;
+      setSaving("");
+    }
   }
 
-  const next = nextStep(order.stage);
-  const previous = previousStage[order.stage];
+  const back = (
+    <Link
+      href="/admin/orders"
+      className="row sm b mut no-print"
+      style={{ gap: 8, minHeight: 44, width: "fit-content" }}
+    >
+      <Icon name="back" size={18} />
+      Orders
+    </Link>
+  );
+
+  if (!order)
+    return (
+      <>
+        {back}
+        {!failed ? (
+          <p className="mut" role="status">
+            Loading the order…
+          </p>
+        ) : (
+          <div className="empty" role="alert">
+            <h1 className="h2">
+              {failed.missing ? "We can’t find that order" : "The order didn’t load"}
+            </h1>
+            {failed.missing ? (
+              <Link href="/admin/orders" className="btn pri">
+                All orders
+              </Link>
+            ) : (
+              <>
+                <p className="mut">{failed.text}</p>
+                <button type="button" className="btn pri" onClick={() => void load()}>
+                  Try again
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </>
+    );
+
+  const { title, text } = guide(order);
+  const next = nextStage(order);
+  const previous = previousStage(order);
   const calling = order.stage === "to_confirm";
-  const phone = `tel:${order.customer.phone.replace(/[^\d+]/g, "")}`;
+  const collect = order.deliveryType === "collect";
+  const count = order.items.reduce((sum, i) => sum + i.quantity, 0);
+  const typed = note !== null && note.trim() !== (order.teamNote ?? "");
+  const chat = orderChat(order);
+  const move = (what: string, to: AdminOrder["stage"]) =>
+    void save(what, () => apiClient.post(`${path}/move`, { from: order.stage, to }));
 
   return (
     <>
-      <Link
-        href="/admin/orders"
-        className="row sm b mut"
-        style={{ gap: 8, minHeight: 44, width: "fit-content" }}
-      >
-        <Icon name="back" size={18} />
-        Orders
-      </Link>
+      {back}
       <div className="ahd">
         <div>
-          <h1 className="h1">Order {order.id}</h1>
+          <h1 className="h1">{order.customerName}</h1>
           <p className="mut" style={{ marginTop: 6 }}>
-            Placed {dateTime(order.placedAt)}
+            {order.number}, {agoText(order.createdAt, now).toLowerCase()}
           </p>
         </div>
         <div className="row no-print">
-          <button type="button" className="btn sec2" onClick={() => window.print()}>
+          <button type="button" className="btn sec2" onClick={() => setInvoice(true)}>
             <Icon name="file" size={18} />
-            Print
+            {paperName(order)}
           </button>
           {next && (
             <button type="button" className="btn sec2" onClick={() => setCancelling(true)}>
@@ -94,49 +178,62 @@ export function OrderPage({ id }: { id: string }) {
         </div>
       </div>
 
+      {failed && (
+        <p className="hint e" role="alert" style={{ marginBottom: 16 }}>
+          This may be out of date. We’ll keep trying to reach the server.
+        </p>
+      )}
+
       <div className="next no-print">
         <StageMark stage={stageMarks[order.stage]} large />
         <div>
-          <h2 className="h2">{guide[order.stage].title}</h2>
-          <p style={{ color: "#C9CDEB", margin: "8px 0 18px", maxWidth: 560 }}>
-            {guide[order.stage].text}
-          </p>
+          <h2 className="h2">{title}</h2>
+          <p style={{ color: "#C9CDEB", margin: "8px 0 18px", maxWidth: 560 }}>{text}</p>
           <div className="row wr">
             {calling && (
-              <a href={phone} className="btn amb">
-                <Icon name="call" size={18} />
-                Call {order.customer.phone}
-              </a>
+              <>
+                <a href={`tel:${order.customerPhone}`} className="btn amb">
+                  <Icon name="call" size={18} />
+                  {phoneText(order.customerPhone)}
+                </a>
+                <a href={chat} target="_blank" rel="noopener noreferrer" className="btn inv">
+                  <Icon name="chat" size={18} />
+                  WhatsApp
+                </a>
+              </>
             )}
             {next && (
               <button
                 type="button"
                 className={calling ? "btn inv" : "btn amb"}
-                onClick={() => advanceOrder(order.id)}
+                aria-disabled={Boolean(saving)}
+                onClick={() => move("next", next)}
               >
-                {next.action}
+                {saving === "next" ? "Saving…" : stepText(order)}
               </button>
             )}
             {calling && (
               <button
                 type="button"
                 className="btn inv"
-                onClick={() => updateOrder(order.id, { missedCalls: order.missedCalls + 1 })}
+                aria-disabled={Boolean(saving)}
+                onClick={() => void save("call", () => apiClient.post(`${path}/no-answer`))}
               >
-                {order.missedCalls
-                  ? `No answer, tried ${plural(order.missedCalls, "time")}`
-                  : "No answer"}
+                {saving === "call"
+                  ? "Saving…"
+                  : order.missedCalls
+                    ? `No answer, tried ${plural(order.missedCalls, "time")}`
+                    : "No answer"}
               </button>
             )}
             {previous && (
               <button
                 type="button"
                 className="btn inv"
-                onClick={() =>
-                  updateOrder(order.id, { stage: previous, history: order.history.slice(0, -1) })
-                }
+                aria-disabled={Boolean(saving)}
+                onClick={() => move("back", previous)}
               >
-                Go back a step
+                {saving === "back" ? "Saving…" : "Go back a step"}
               </button>
             )}
           </div>
@@ -147,86 +244,100 @@ export function OrderPage({ id }: { id: string }) {
         <div>
           <section className="ablk">
             <div className="row">
-              <h2 className="h2">{plural(unitCount(order.items), "item")}</h2>
+              <h2 className="h2">{plural(count, "item")}</h2>
             </div>
             {order.items.map((i) => (
               <div
                 className="ar"
-                key={i.productId + i.colour + i.size}
-                style={{ gridTemplateColumns: "64px minmax(0,1fr) auto auto" }}
+                key={i.id}
+                style={{ gridTemplateColumns: "64px minmax(0,1fr) auto" }}
               >
-                <span className="t" style={{ background: i.tile, width: 64, height: 64 }}>
-                  <Pic src={i.image} />
+                <span
+                  className="t"
+                  style={{ background: i.tile ?? undefined, width: 64, height: 64 }}
+                >
+                  <Pic src={i.imageUrl} />
                 </span>
                 <div>
                   <b className="nm">{i.name}</b>
                   <p className="sm mut">{[i.colour, i.size].filter(Boolean).join(", ")}</p>
+                  <p className="sm">
+                    Quantity <b>{i.quantity}</b>
+                  </p>
                 </div>
-                <span className="mut" aria-label={`Quantity ${i.quantity}`}>
-                  {i.quantity}
-                </span>
-                <b>{price(i.unitPrice * i.quantity)}</b>
+                <b>{price((i.unitCents * i.quantity) / 100)}</b>
               </div>
             ))}
             <div style={{ maxWidth: 320, marginLeft: "auto", paddingTop: 14 }}>
               <div className="kv" style={{ padding: "6px 0" }}>
                 <span className="mut">Items</span>
-                <span>{total(itemsTotal(order.items))}</span>
+                <span>{total(order.subtotalCents / 100)}</span>
               </div>
               <div className="kv" style={{ padding: "6px 0" }}>
-                <span className="mut">Delivery</span>
-                <span>{order.delivery.fee ? total(order.delivery.fee) : "Free"}</span>
+                <span className="mut">{collect ? "Collection" : "Delivery"}</span>
+                <span>{order.deliveryCents ? total(order.deliveryCents / 100) : "Free"}</span>
               </div>
               <div className="kv" style={{ padding: "10px 0" }}>
                 <b className="h3 disp">Total</b>
-                <b className="h3 disp">{total(orderTotal(order))}</b>
+                <b className="h3 disp">{total(order.totalCents / 100)}</b>
               </div>
             </div>
           </section>
           <section className="ablk no-print">
             <h2 className="h2" style={{ marginBottom: 12 }}>
-              Notes for the team
+              <label htmlFor="team-note">Team notes</label>
             </h2>
-            <label className="sr" htmlFor="team-note">
-              Note
-            </label>
             <textarea
               id="team-note"
               className="in"
               placeholder="Only your team can see this"
-              value={order.teamNote}
-              onChange={(e) => updateOrder(order.id, { teamNote: e.target.value })}
+              maxLength={2000}
+              value={note ?? order.teamNote ?? ""}
+              onChange={(e) => setNote(e.target.value)}
             />
+            {typed && (
+              <div className="row" style={{ marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn pri s"
+                  aria-disabled={Boolean(saving)}
+                  onClick={async () => {
+                    if (await save("note", () => apiClient.patch(`${path}/note`, { note })))
+                      setNote(null);
+                  }}
+                >
+                  {saving === "note" ? "Saving…" : "Save note"}
+                </button>
+                <button type="button" className="btn s" onClick={() => setNote(null)}>
+                  Undo
+                </button>
+              </div>
+            )}
           </section>
         </div>
         <aside className="stack" style={{ gap: 16 }}>
           <section className="abox">
             <h2 className="h3" style={{ marginBottom: 10 }}>
-              Customer
+              {collect ? "Collect from" : "Deliver to"}
             </h2>
-            <p>{order.customer.name}</p>
-            <p>
-              <a href={phone} className="mut">
-                {order.customer.phone}
-              </a>
-            </p>
-            {order.customer.email && <p className="mut">{order.customer.email}</p>}
-          </section>
-          <section className="abox">
-            <h2 className="h3" style={{ marginBottom: 10 }}>
-              {order.delivery.type === "collect" ? "Collection" : "Deliver to"}
-            </h2>
-            {order.delivery.type === "collect" ? (
-              <p>The customer collects it from Fonex.</p>
+            {collect ? (
+              <>
+                <p>
+                  {[order.branchName, order.branch?.city]
+                    .filter((name, i, all) => name && all.indexOf(name) === i)
+                    .join(", ")}
+                </p>
+                {order.branch?.address && <p className="mut">{order.branch.address}</p>}
+              </>
             ) : (
               <>
                 <p>
-                  {order.delivery.district}, {order.delivery.city}
+                  {order.district}, {order.region}
                 </p>
-                <p style={{ marginTop: 6 }}>{order.delivery.landmark}</p>
-                {order.delivery.note && (
+                <p style={{ marginTop: 6 }}>{order.landmark}</p>
+                {order.note && (
                   <p className="mut" style={{ marginTop: 6 }}>
-                    {order.delivery.note}
+                    “{order.note}”
                   </p>
                 )}
               </>
@@ -234,69 +345,74 @@ export function OrderPage({ id }: { id: string }) {
           </section>
           <section className="abox">
             <h2 className="h3" style={{ marginBottom: 10 }}>
-              Payment
+              Customer
             </h2>
-            <div className="kv" style={{ alignItems: "center" }}>
-              <span>{paymentLabel(order.payment.method, order.delivery.type).name}</span>
-              <span className={order.payment.paid ? "tag g" : "tag w"}>
-                {order.payment.paid ? "Paid" : "Not paid"}
-              </span>
-            </div>
-            {order.stage !== "cancelled" && (
-              <button
-                type="button"
-                className="link sm no-print"
-                style={{ marginTop: 14, minHeight: 32 }}
-                onClick={() =>
-                  updateOrder(order.id, {
-                    payment: { ...order.payment, paid: !order.payment.paid },
-                  })
-                }
-              >
-                Mark as {order.payment.paid ? "not paid" : "paid"}
-              </button>
+            <p>{order.customerName}</p>
+            <p>
+              <a href={`tel:${order.customerPhone}`} className="mut">
+                {phoneText(order.customerPhone)}
+              </a>
+            </p>
+            {!calling && (
+              <p className="no-print">
+                <a href={chat} target="_blank" rel="noopener noreferrer" className="link">
+                  WhatsApp
+                </a>
+              </p>
+            )}
+            {order.customerEmail && (
+              <p style={{ overflowWrap: "anywhere" }}>
+                <a href={`mailto:${order.customerEmail}`} className="mut">
+                  {order.customerEmail}
+                </a>
+              </p>
             )}
           </section>
           <section className="abox">
+            <div className="row between">
+              <h2 className="h3">Payment</h2>
+              <span className={order.paidAt ? "tag g" : "tag w"}>
+                {order.paidAt ? "Paid" : "Not paid"}
+              </span>
+            </div>
+          </section>
+          <section className="abox no-print">
             <h2 className="h3" style={{ marginBottom: 14 }}>
               History
             </h2>
-            <ol className="stack" style={{ gap: 10 }}>
-              {[...order.history].reverse().map((h) => (
-                <li className="kv" key={h.label + h.at}>
-                  <span>{h.label}</span>
-                  <span className="sm mut">{dateTime(h.at)}</span>
+            <ol className="stack" style={{ gap: 12 }}>
+              {order.events.map((e) => (
+                <li key={e.id}>
+                  {eventText(e, order.deliveryType)}
+                  <p className="sm mut">
+                    {e.userName}, {dateTime(String(e.createdAt))}
+                  </p>
                 </li>
               ))}
+              <li>
+                Order placed
+                <p className="sm mut">Customer, {dateTime(String(order.createdAt))}</p>
+              </li>
             </ol>
           </section>
         </aside>
       </div>
 
       {cancelling && (
-        <Overlay label="Cancel order" className="dlg" onClose={() => setCancelling(false)}>
-          <h2 className="h2">Cancel {order.id}?</h2>
-          <p className="mut" style={{ margin: "12px 0 22px" }}>
-            The customer will see it as cancelled. This can’t be undone.
-          </p>
-          <div className="row wr">
-            <button
-              type="button"
-              className="btn sec2"
-              style={{ color: "#B3261E" }}
-              onClick={() => {
-                cancelOrder(order.id);
-                setCancelling(false);
-              }}
-            >
-              Cancel order
-            </button>
-            <button type="button" className="btn" onClick={() => setCancelling(false)}>
-              Keep it
-            </button>
-          </div>
-        </Overlay>
+        <CancelOrder
+          order={order}
+          saving={saving === "cancel"}
+          onClose={() => setCancelling(false)}
+          onCancel={async (reason) => {
+            await save("cancel", () =>
+              apiClient.post(`${path}/cancel`, { from: order.stage, reason }),
+            );
+            setCancelling(false);
+          }}
+        />
       )}
+      {invoice && <Invoice order={order} onClose={() => setInvoice(false)} />}
+      <LeaveGuard active={typed} />
     </>
   );
 }

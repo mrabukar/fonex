@@ -114,7 +114,7 @@ export function Dashboard() {
                   <Pic src={o.items[0].image} />
                 </span>
                 <div>
-                  <Link href={`/admin/orders/${o.id}`} className="nm">
+                  <Link href="/admin/orders" className="nm">
                     {orderTitle(o)}
                   </Link>
                   <p className="sm mut">
@@ -323,7 +323,7 @@ function Finder() {
           .filter((o) =>
             `${o.id} ${o.customer.name} ${o.customer.phone}`.toLowerCase().includes(text),
           )
-          .map((o) => ({ href: `/admin/orders/${o.id}`, title: o.id, note: o.customer.name })),
+          .map((o) => ({ href: "/admin/orders", title: o.id, note: o.customer.name })),
         ...products
           .filter((p) => p.name.toLowerCase().includes(text))
           .map((p) => ({ href: `/admin/products/${p.id}`, title: p.name, note: "Product" })),
@@ -342,7 +342,7 @@ function Finder() {
         <div className="pop">
           {results.length === 0 && <p className="sm mut">Nothing found.</p>}
           {results.map((r) => (
-            <Link key={r.href} href={r.href}>
+            <Link key={r.title} href={r.href}>
               <span style={{ flex: 1 }}>{r.title}</span>
               <span className="sm mut">{r.note}</span>
             </Link>

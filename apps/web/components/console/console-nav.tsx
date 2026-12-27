@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "@/components/fx/icon";
 import { Logo } from "@/components/fx/logo";
 import { useDismiss } from "@/components/fx/use-dismiss";
+import { apiClient } from "@/lib/api-client";
 import { resetMockData } from "@/lib/mock/create-store";
-import { useEnquiries, useOrders } from "@/lib/mock/stores";
+import { useEnquiries } from "@/lib/mock/stores";
+import { onOrdersChanged, ORDERS } from "@/lib/orders";
+import { usePoll } from "@/lib/use-poll";
 
 type Item = { label: string; href: string; icon: IconName; count?: number };
 
@@ -26,9 +29,23 @@ const moreItems = shopItems.slice(1);
 
 type AccountProps = { email: string; onChangePassword: () => void; onSignOut: () => void };
 
+/** How many orders wait for a call. It keeps the last count when the server can't be reached. */
+function useWaitingOrders() {
+  const [count, setCount] = useState(0);
+  const load = useCallback(() => {
+    apiClient.get<{ count: number }>(`${ORDERS}/waiting`).then(
+      (waiting) => setCount(waiting.count),
+      () => {},
+    );
+  }, []);
+  usePoll(load);
+  useEffect(() => onOrdersChanged(load), [load]);
+  return count;
+}
+
 export function ConsoleNav(account: AccountProps) {
   const pathname = usePathname();
-  const toConfirm = useOrders().filter((o) => o.stage === "to_confirm").length;
+  const toConfirm = useWaitingOrders();
   const toAnswer = useEnquiries().filter((e) => !e.answered).length;
   const on = (href: string) => pathname.startsWith(href);
 

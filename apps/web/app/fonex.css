@@ -2525,6 +2525,33 @@
   font-size: 14px;
   white-space: nowrap;
 }
+.order-tools {
+  justify-content: flex-end;
+}
+.fx .order-tools .in {
+  width: auto;
+  min-height: 44px;
+}
+.why {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.why label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.why input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--navy);
+}
 .atab {
   display: flex;
   gap: 2px;
@@ -2589,7 +2616,7 @@
   object-fit: contain;
 }
 .oc {
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 148px 72px 172px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 148px 72px 172px 40px;
 }
 .pcg {
   grid-template-columns: 24px minmax(0, 1.7fr) 92px 132px 148px 58px 40px;
@@ -2740,6 +2767,16 @@
 .fx .pop a:hover,
 .fx .pop button:hover {
   background: var(--mist);
+}
+.oc > .mo {
+  position: relative;
+}
+.order-menu.up {
+  top: auto;
+  bottom: 44px;
+}
+.fx .order-menu .danger {
+  color: var(--red);
 }
 .dlg {
   position: fixed;
@@ -2954,7 +2991,7 @@
     gap: 8px;
   }
   .oc {
-    grid-template-columns: minmax(0, 1fr) 140px 48px 168px;
+    grid-template-columns: minmax(0, 1fr) 140px 56px 168px 40px;
     gap: 14px;
   }
   .oc > .cu {
@@ -3116,7 +3153,13 @@
     align-self: start;
   }
   .oc > .stg {
-    grid-column: 1/-1;
+    grid-row: 2;
+    grid-column: 1;
+  }
+  .oc > .mo {
+    grid-row: 2;
+    grid-column: 2;
+    justify-self: end;
   }
   .pcg {
     grid-template-columns: minmax(0, 1fr) 40px;
@@ -3423,6 +3466,323 @@
 .fx [hidden] {
   display: none;
 }
+/* An invoice coming out of a printer. Printing the page prints only this. */
+.paper-view {
+  position: fixed;
+  z-index: 51;
+  inset: 0;
+  overflow: hidden auto;
+  outline: 0;
+}
+.fx .scrim:has(+ .paper-view) {
+  background: rgba(11, 18, 38, 0.86);
+}
+.paper-room {
+  min-height: 100%;
+  padding: 14px max(20px, 50% - 326px) 6px;
+}
+.paper-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+/* With room at the sides, the buttons go to the corners and the paper gets their height. */
+@media screen and (min-width: 1140px) {
+  .paper-bar {
+    position: fixed;
+    z-index: 1;
+    inset: 14px 28px auto;
+    margin: 0;
+    pointer-events: none;
+  }
+  .paper-bar > * {
+    pointer-events: auto;
+  }
+  .fx .paper-room {
+    --above: 54px;
+  }
+}
+.paper-slot {
+  position: relative;
+  z-index: 1;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--ink);
+  box-shadow:
+    0 0 0 1px #3a4568,
+    inset 0 -5px 0 -1px #2b3557,
+    0 8px 18px -6px rgba(11, 18, 38, 0.8);
+}
+.paper-out {
+  margin-top: -7px;
+  padding: 0 16px 16px;
+  overflow: hidden;
+}
+.paper-out > p {
+  padding: 36px 0;
+  color: #fff;
+  text-align: center;
+}
+/* One steady glide. Only the position changes, so the browser never redraws the paper on the way. */
+.paper {
+  padding-bottom: 9px;
+  will-change: transform;
+  animation: paper-feed 1.6s 0.15s cubic-bezier(0.4, 0, 0.35, 1) both;
+}
+@keyframes paper-feed {
+  from {
+    transform: translateY(-102%);
+  }
+}
+.invoice {
+  display: grid;
+  gap: 18px;
+  padding: 30px 36px 26px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 14px;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.paper .invoice {
+  /* A short order fills the screen, with the room shared between its parts. */
+  align-content: space-evenly;
+  position: relative;
+  min-height: min(100dvh - var(--above, 110px) - 9px, 891px);
+  padding-bottom: 20px;
+  box-shadow: 0 10px 14px -4px rgba(11, 18, 38, 0.5);
+}
+/* Torn off at the bottom. */
+.paper .invoice::after {
+  content: "";
+  position: absolute;
+  inset: calc(100% - 1px) 0 auto;
+  height: 10px;
+  background: conic-gradient(from -45deg at bottom, #fff 90deg, transparent 0)
+    50% 100% / 18px 10px;
+}
+.invoice header,
+.invoice .foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+}
+.invoice .logo p {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.invoice header h2 {
+  font-size: 32px;
+  text-align: right;
+}
+.invoice header h2 + p {
+  margin-top: 6px;
+  text-align: right;
+}
+/* One ticket in two halves: who it is for, and where it goes. */
+.invoice .facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 16px 0;
+  border-radius: 14px;
+  background: var(--mist);
+  overflow-wrap: anywhere;
+}
+.invoice .facts section {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 18px;
+}
+.invoice .facts section + section {
+  border-left: 2px dashed #c6cee4;
+}
+.invoice .mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--navy);
+  color: var(--amber);
+}
+.invoice .facts h3,
+.invoice th {
+  font:
+    600 13px/1.4 var(--font-manrope),
+    system-ui,
+    sans-serif;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+.invoice .who {
+  margin: 1px 0 3px;
+  font:
+    600 18px/1.25 var(--font-sora),
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.02em;
+}
+.invoice table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.invoice th {
+  padding: 0 0 8px;
+  text-align: left;
+}
+.invoice td {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+}
+.invoice tr {
+  break-inside: avoid;
+}
+.invoice .n {
+  width: 92px;
+  text-align: right;
+  white-space: nowrap;
+}
+.invoice .q {
+  width: 60px;
+}
+.invoice .what {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.invoice .what .t {
+  width: 46px;
+  height: 46px;
+  padding: 5px;
+  border-radius: 8px;
+}
+.invoice .each {
+  display: none;
+}
+.invoice .sums {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 24px;
+  align-items: center;
+  break-inside: avoid;
+}
+.invoice .sums dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 16px;
+}
+.invoice .sums .due {
+  align-items: center;
+  margin-top: 8px;
+  padding-block: 10px;
+  border-radius: 10px;
+  background: var(--navy);
+  color: #fff;
+  font-weight: 700;
+}
+.invoice .due .disp {
+  font-size: 24px;
+}
+.invoice .stamp {
+  justify-self: center;
+  width: 112px;
+  overflow: visible;
+  color: var(--green);
+  transform: rotate(-12deg);
+  animation: stamp 0.32s 1.85s cubic-bezier(0.5, 0, 0.9, 0.5) both;
+}
+.invoice .stamp.no {
+  color: var(--red);
+}
+.invoice .stamp text {
+  font:
+    700 44px var(--font-sora),
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.03em;
+  text-anchor: middle;
+}
+.invoice .stamp.no text {
+  font-size: 27px;
+}
+.invoice .stamp .on {
+  font-size: 15px !important;
+  letter-spacing: 0;
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-24deg) scale(2.1);
+  }
+}
+.invoice .foot {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  break-inside: avoid;
+}
+.invoice .foot b {
+  color: var(--ink);
+}
+.invoice .foot p + p {
+  text-align: right;
+}
+@media screen and (max-width: 640px) {
+  .paper-room {
+    padding: 12px 8px 32px;
+  }
+  .paper-out {
+    padding-inline: 10px;
+  }
+  .invoice {
+    padding: 26px 18px 32px;
+  }
+  .invoice header h2 {
+    font-size: 25px;
+  }
+  .invoice .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .invoice .facts section {
+    padding-inline: 14px;
+  }
+  .invoice .facts section + section {
+    padding-top: 14px;
+    border-top: 2px dashed #c6cee4;
+    border-left: 0;
+  }
+  .invoice .q,
+  .invoice .unit {
+    display: none;
+  }
+  .invoice .each {
+    display: block;
+  }
+  .invoice .sums {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .invoice .stamp {
+    grid-row: 2;
+  }
+  .invoice .foot {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .invoice .foot p + p {
+    text-align: left;
+  }
+}
+/* No margin here also keeps the browser's own date and address off the paper. */
+@page invoice {
+  margin: 0;
+}
 @media print {
   .hd,
   .ft,
@@ -3430,8 +3790,72 @@
   .no-print,
   .anav,
   .atop,
-  .atabs {
+  .atabs,
+  .scrim,
+  .paper-slot,
+  [data-sonner-toaster],
+  .am:has(> .paper-view) > :not(.paper-view) {
     display: none !important;
+  }
+  body {
+    overflow: visible !important;
+  }
+  body:has(.paper-view) {
+    page: invoice;
+  }
+  /* The hidden menu would still keep its column. */
+  .fx.ad {
+    display: block;
+    min-height: 0;
+    background: none;
+  }
+  .am {
+    max-width: none;
+    padding: 0;
+  }
+  .paper-view {
+    position: static;
+    overflow: visible;
+  }
+  .paper-room,
+  .paper-out {
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  .paper {
+    padding: 0;
+    will-change: auto;
+    animation: none;
+  }
+  .invoice {
+    display: block;
+    padding: 16mm 15mm 0;
+  }
+  .invoice .facts {
+    margin-top: 8mm;
+  }
+  /* A long order needs more pages. These spaces keep each one off the edge. */
+  .invoice th {
+    padding-top: 12mm;
+  }
+  .invoice .sums {
+    padding-top: 14mm;
+  }
+  .invoice .foot {
+    margin-top: 8mm;
+    break-before: avoid;
+  }
+  .paper .invoice {
+    min-height: 0;
+    padding-bottom: 0;
+    box-shadow: none;
+  }
+  .paper .invoice::after {
+    display: none;
+  }
+  .invoice .stamp {
+    animation: none;
   }
 }
 .reasons {
@@ -5079,6 +5503,9 @@ a.partner:hover {
   }
   .list-tools,
   .list-tools .sort-by {
+    width: 100%;
+  }
+  .fx .order-tools .in {
     width: 100%;
   }
   .sort-by > .sm {

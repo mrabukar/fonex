@@ -10,7 +10,6 @@ import type {
   Enquiry,
   Order,
   OrderItem,
-  OrderStage,
   Product,
   Review,
   Shopper,
@@ -198,62 +197,6 @@ export function orderTitle(order: Order) {
   const [first, ...rest] = order.items;
   if (rest.length) return `${first.name} and ${rest.length} more`;
   return first.quantity > 1 ? `${first.name}, ${first.quantity} units` : first.name;
-}
-
-const nextStage: Partial<Record<OrderStage, { stage: OrderStage; action: string; log: string }>> = {
-  to_confirm: {
-    stage: "ready",
-    action: "Confirmed by phone",
-    log: "Confirmed",
-  },
-  ready: {
-    stage: "with_driver",
-    action: "Hand to driver",
-    log: "Left with driver",
-  },
-  with_driver: {
-    stage: "delivered",
-    action: "Mark delivered",
-    log: "Delivered",
-  },
-};
-
-/** The button to show for an order, or undefined when nothing is left to do. */
-export function nextStep(stage: OrderStage) {
-  return nextStage[stage];
-}
-
-export function advanceOrder(id: string) {
-  orders.set((all) =>
-    all.map((o) => {
-      const next = nextStage[o.stage];
-      if (o.id !== id || !next) return o;
-      return {
-        ...o,
-        stage: next.stage,
-        payment: next.stage === "delivered" ? { ...o.payment, paid: true } : o.payment,
-        history: [...o.history, { label: next.log, at: new Date().toISOString() }],
-      };
-    }),
-  );
-}
-
-export function cancelOrder(id: string) {
-  orders.set((all) =>
-    all.map((o) =>
-      o.id === id
-        ? {
-            ...o,
-            stage: "cancelled",
-            history: [...o.history, { label: "Cancelled", at: new Date().toISOString() }],
-          }
-        : o,
-    ),
-  );
-}
-
-export function updateOrder(id: string, change: Partial<Order>) {
-  orders.set((all) => all.map((o) => (o.id === id ? { ...o, ...change } : o)));
 }
 
 /* Enquiries */
