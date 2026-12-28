@@ -91,3 +91,12 @@ export function placeNamed(name: string): Place | null {
   );
   return found?.place ?? null;
 }
+
+/** Where a district is, however it's spelled. Null when it isn't on the map. */
+export function pointOf(district: string, region: string) {
+  const [name, within] = [fold(district), fold(region)];
+  const found = searchable.find(
+    (s) => s.name === name && !s.place.unmapped && fold(s.place.region) === within,
+  );
+  return found?.place.points[0] ?? null;
+}

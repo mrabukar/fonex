@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import type {
   AdminDeliveryRegion,
   DeliveryChange,
+  DeliveryPrices,
   DeliveryRegion,
 } from '@fonex/shared';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -30,8 +31,8 @@ const regionSelect = {
 export class DeliveryService {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAll(): Promise<AdminDeliveryRegion[]> {
-    return this.prisma.deliveryRegion.findMany({
+  findAll(tx: Tx = this.prisma): Promise<AdminDeliveryRegion[]> {
+    return tx.deliveryRegion.findMany({
       select: regionSelect,
       orderBy: { name: 'asc' },
     });
@@ -106,6 +107,21 @@ export class DeliveryService {
     });
   }
 
+  /** Sets every price or none of them, and switches those districts on. */
+  setPrices(prices: DeliveryPrices['prices']) {
+    const ids = prices.map((p) => p.id);
+    const fees = prices.map((p) => p.feeCents);
+    return this.inTurn(async (tx) => {
+      const changed = await tx.$executeRaw`
+        UPDATE "delivery_district" AS d
+        SET "feeCents" = p.fee, "active" = true
+        FROM unnest(${ids}::text[], ${fees}::int[]) AS p(id, fee)
+        WHERE d."id" = p.id`;
+      if (changed !== prices.length) throw this.missing();
+      return this.findAll(tx);
+    });
+  }
+
   /** A district that is on must have a fee, its own or its region's. */
   private assertFees(
     { feeCents, districts }: AdminDeliveryRegion,
@@ -125,12 +141,17 @@ export class DeliveryService {
     );
   }
 
+  /** Saves a change to one region and returns that region. */
+  private save(work: (tx: Tx) => Promise<string>) {
+    return this.inTurn(async (tx) => this.load(tx, await work(tx)));
+  }
+
   /** Changes take turns, so a fee can't disappear while a district is being switched on. */
-  private async save(work: (tx: Tx) => Promise<string>) {
+  private async inTurn<T>(work: (tx: Tx) => Promise<T>) {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('delivery'))`;
-        return this.load(tx, await work(tx));
+        return work(tx);
       }, SAVE_OPTIONS);
     } catch (error) {
       if (

@@ -85,6 +85,14 @@ export function toCents(value: string) {
   return cents > 0 ? cents : null;
 }
 
+/** Typed dollars as whole cents. Unlike a price, a delivery fee can be 0. Empty means no fee. */
+export function toFee(value: string) {
+  const dollars = parseFloat(value);
+  return Number.isNaN(dollars) ? null : Math.round(dollars * 100);
+}
+
+export const feeText = (cents: number) => (cents === 0 ? "free" : centsText(cents));
+
 /** Whole cents as typed dollars: "119" or "139.50". */
 export function toDollars(cents: number | null) {
   if (cents === null) return "";

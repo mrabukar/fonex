@@ -15,6 +15,9 @@ describe('delivery', () => {
   const district = (id: string, change: object, status = 200) =>
     t.admin().patch(`${url}/districts/${id}`, change).expect(status);
 
+  const prices = (list: object[], status = 200) =>
+    t.admin().patch(`${url}/prices`, { prices: list }).expect(status);
+
   beforeAll(async () => {
     t = await startTestApp();
   });
@@ -51,6 +54,11 @@ describe('delivery', () => {
       await who.patch(`${url}/regions/bay`, { feeCents: 0 }).expect(status);
       await who
         .patch(`${url}/districts/bay-jilib`, { active: true })
+        .expect(status);
+      await who
+        .patch(`${url}/prices`, {
+          prices: [{ id: 'bay-baydhabo', feeCents: 0 }],
+        })
         .expect(status);
     }
   });
@@ -99,6 +107,46 @@ describe('delivery', () => {
     ]);
     await region('bay', { active: false });
     await region('bay', { feeCents: null });
+    expect(await shop()).toEqual([]);
+  });
+
+  it('sets many prices at once and switches those districts on', async () => {
+    await region('nugaal', { feeCents: 500 });
+    const res = await prices([
+      { id: 'banaadir-hodan', feeCents: 250 },
+      { id: 'banaadir-kaxda', feeCents: 0 },
+      { id: 'nugaal-eyl', feeCents: 900 },
+    ]);
+    expect(res.body).toEqual(await all());
+    expect(
+      (await shop()).map((r) => [
+        r.id,
+        r.districts.map((d) => [d.name, d.feeCents]),
+      ]),
+    ).toEqual([
+      [
+        'banaadir',
+        [
+          ['Hodan', 250],
+          ['Kaxda', 0],
+        ],
+      ],
+      ['nugaal', [['Eyl', 900]]],
+    ]);
+  });
+
+  it('sets no price when one of them is wrong', async () => {
+    const good = { id: 'banaadir-hodan', feeCents: 250 };
+    await prices([good, { id: 'missing', feeCents: 100 }], 404);
+    for (const list of [
+      [],
+      [good, good],
+      [good, { id: 'banaadir-kaxda', feeCents: -1 }],
+      [good, { id: 'banaadir-kaxda', feeCents: 1.5 }],
+      [good, { id: 'banaadir-kaxda', feeCents: 1_000_001 }],
+      [good, { id: 'banaadir-kaxda', feeCents: null }],
+    ])
+      await prices(list, 400);
     expect(await shop()).toEqual([]);
   });
 

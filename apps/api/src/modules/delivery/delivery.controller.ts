@@ -1,6 +1,10 @@
 import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { AllowAnonymous, Roles } from '@thallesp/nestjs-better-auth';
-import { DeliveryChangeDto, DeliveryPlaceDto } from './delivery.dto';
+import {
+  DeliveryChangeDto,
+  DeliveryPlaceDto,
+  DeliveryPricesDto,
+} from './delivery.dto';
 import { DeliveryService } from './delivery.service';
 
 /** Only the places Fonex delivers to. */
@@ -24,6 +28,12 @@ export class AdminDeliveryController {
   @Get()
   findAll() {
     return this.delivery.findAll();
+  }
+
+  /** Returns every region, because the prices can be in any of them. */
+  @Patch('prices')
+  setPrices(@Body() body: DeliveryPricesDto) {
+    return this.delivery.setPrices(body.prices);
   }
 
   @Post('regions')

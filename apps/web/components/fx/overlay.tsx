@@ -13,7 +13,7 @@ export function Overlay({
   children,
 }: {
   label: string;
-  className: "modal" | "bsheet" | "drawer" | "dlg" | "paper-view";
+  className: "modal" | "bsheet" | "drawer" | "dlg" | "paper-view" | "price-sheet";
   onClose: () => void;
   children: React.ReactNode;
 }) {
