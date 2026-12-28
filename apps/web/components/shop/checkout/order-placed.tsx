@@ -9,6 +9,7 @@ import { OrderItems } from "@/components/shop/order-items";
 import { WhatsAppLink } from "@/components/shop/whatsapp-link";
 import { FALLBACK_TILE } from "@/lib/cart";
 import { date, total } from "@/lib/format";
+import { keepTracking } from "@/lib/track-order";
 import type { Placed } from "./last-order";
 import { mainItem, OrderRing } from "./order-ring";
 import { ticketPicture } from "./ticket-picture";
@@ -119,6 +120,14 @@ export function OrderPlaced({ placed }: { placed: Placed }) {
             </div>
           </section>
           <div className="ticket-acts">
+            <Link
+              href={`/track?order=${order.number}`}
+              className="btn inv"
+              onClick={() => keepTracking(order.number, order.customerPhone)}
+            >
+              <Icon name="truck" />
+              Track this order
+            </Link>
             <button type="button" className="btn inv" onClick={save}>
               <Icon name="image" />
               Save as picture

@@ -1,4 +1,9 @@
-import type { AdminOrder, AdminOrderList, OrderStage } from '@fonex/shared';
+import type {
+  AdminOrder,
+  AdminOrderList,
+  OrderStage,
+  TrackedOrder,
+} from '@fonex/shared';
 import type { Prisma } from '@prisma/client';
 import { photo, startTestApp, type TestApp } from './test-app';
 
@@ -236,6 +241,86 @@ describe('orders in the admin', () => {
     await t.admin().get(`${PATH}?pageSize=1000`).expect(400);
     expect((await t.admin().get(`${PATH}/waiting`).expect(200)).body).toEqual({
       count: 2,
+    });
+  });
+
+  describe('tracking', () => {
+    const find = (number: string, phone = '061 234 5678', from = '41.80.0.1') =>
+      t
+        .stranger()
+        .post('/api/orders/track', { number, phone })
+        .set('X-Forwarded-For', from);
+    const track = async (number: string) =>
+      (await find(number).expect(200)).body as TrackedOrder;
+
+    it('follows a delivery, and forgets the times of steps that were undone', async () => {
+      const number = await order();
+      expect(await track(number.toLowerCase().replace('-', ' '))).toMatchObject(
+        {
+          number,
+          stage: 'to_confirm',
+          firstName: 'Ahmed',
+          phoneEnd: '78',
+          district: 'Baydhabo',
+          branch: null,
+          missed: null,
+          confirmedAt: null,
+        },
+      );
+      await t.admin().post(`${PATH}/${number}/no-answer`).expect(200);
+      expect((await track(number)).missed).toMatchObject({ count: 1 });
+
+      await move(number, 'to_confirm', 'ready').expect(200);
+      await move(number, 'ready', 'with_driver').expect(200);
+      const going = await track(number);
+      expect(going.missed).toBeNull();
+      expect(going.confirmedAt).not.toBeNull();
+      expect(going.withDriverAt).not.toBeNull();
+      expect(going.deliveredAt).toBeNull();
+
+      await move(number, 'with_driver', 'ready').expect(200);
+      expect((await track(number)).withDriverAt).toBeNull();
+    });
+
+    it('shows the branch of a pickup', async () => {
+      const done = await track(await order('collect'));
+      expect(done.branch).toMatchObject({ name: 'MS2', city: 'Baidoa' });
+    });
+
+    it('never shows private details, or which part was wrong', async () => {
+      const number = await order('deliver', {
+        customerEmail: 'ahmed@example.com',
+        note: 'Ring twice',
+        teamNote: 'Difficult',
+      });
+      await cancel(number, 'to_confirm').expect(200);
+      const text = JSON.stringify(await track(number));
+      for (const secret of [
+        'Ahmed Ali',
+        '612345678',
+        'ahmed@example.com',
+        'Near the mosque',
+        'Ring twice',
+        'Difficult',
+        'Not in stock',
+        'admin',
+      ])
+        expect(text).not.toContain(secret);
+
+      const wrongPhone = await find(number, '0619999999').expect(404);
+      const wrongNumber = await find('FX-ZZZZZZ').expect(404);
+      expect(wrongPhone.body).toEqual(wrongNumber.body);
+      await find('hello').expect(400);
+      await find(number, '12').expect(400);
+    });
+
+    it('limits how often one visitor can try, apart from ordering', async () => {
+      const from = '41.80.0.2';
+      for (let i = 0; i < 60; i++)
+        await find('FX-ZZZZZZ', undefined, from).expect(404);
+      const res = await find('FX-ZZZZZZ', undefined, from).expect(429);
+      expect((res.body as { message: string }).message).toContain('tries');
+      await find('FX-ZZZZZZ', undefined, '41.80.0.3').expect(404);
     });
   });
 });

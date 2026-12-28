@@ -1,4 +1,4 @@
-import { toPhone } from '@fonex/shared';
+import { toOrderNumber, toPhone } from '@fonex/shared';
 import { newOrderNumber } from './order-number';
 
 describe('toPhone', () => {
@@ -26,6 +26,21 @@ describe('toPhone', () => {
     },
   );
 });
+
+it.each(['FX-7K3M9Q', 'fx 7k3m9q', ' 7K3M9Q ', 'FX7K3M9Q', 'FX - 7K3 M9Q'])(
+  'reads %s as an order number',
+  (text) => expect(toOrderNumber(text)).toBe('FX-7K3M9Q'),
+);
+
+it('keeps an order number that itself starts with FX', () => {
+  expect(toOrderNumber('FXK3M9')).toBe('FX-FXK3M9');
+  expect(toOrderNumber('FX-FXK3M9')).toBe('FX-FXK3M9');
+});
+
+it.each(['', 'FX', 'FX-7K3M9', 'FX-7K3M9QQ', '7K3M9Q22'])(
+  'refuses "%s" as an order number',
+  (text) => expect(toOrderNumber(text)).toBeNull(),
+);
 
 it('makes order numbers without easily confused letters', () => {
   const numbers = Array.from({ length: 500 }, newOrderNumber);

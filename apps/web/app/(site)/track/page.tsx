@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { TrackPage } from "@/components/shop/account/track-page";
+import { TrackPage } from "@/components/shop/track/track-page";
 
 export const metadata: Metadata = { title: "Track an order" };
 

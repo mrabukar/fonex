@@ -18,22 +18,6 @@ export function Orbit({ className, style }: { className?: string; style?: React.
   );
 }
 
-/** The same arcs, filled one by one as an order moves. */
-export function OrbitProgress({ reached, label }: { reached: number; label: string }) {
-  return (
-    <svg
-      viewBox="-104 -104 208 208"
-      role="img"
-      aria-label={label}
-      style={{ position: "absolute", width: "80%", overflow: "visible" }}
-    >
-      {arcs.map((d, i) => (
-        <path key={d} d={d} fill={reached > i ? "#F5A623" : "#3A3E86"} />
-      ))}
-    </svg>
-  );
-}
-
 /** Small stage mark used in the admin. */
 export function StageMark({
   stage,

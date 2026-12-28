@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ShopBranch } from "./branch.schema";
 
 /** The most of one colour and version in an order. */
 export const MAX_QUANTITY = 10;
@@ -29,19 +30,51 @@ const optionalText = (max: number) =>
 
 const id = z.string().min(1).max(60);
 
+const phoneField = z
+  .string()
+  .max(30, "Check this phone number")
+  .transform((text, ctx) => {
+    const phone = toPhone(text);
+    if (phone) return phone;
+    ctx.addIssue({ code: "custom", message: "Check this phone number" });
+    return z.NEVER;
+  });
+
+/** "fx 7k3m9q" as FX-7K3M9Q. Returns null when it can't be an order number. */
+export function toOrderNumber(text: string) {
+  const code = text
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .replace(/^FX(?=.{6}$)/, "");
+  return /^[A-Z0-9]{6}$/.test(code) ? `FX-${code}` : null;
+}
+
+/** An order number alone shows nothing. It needs the phone number, or the key from a private link. */
+export const trackSchema = z
+  .object({
+    number: z
+      .string()
+      .max(30, "Check this order number")
+      .transform((text, ctx) => {
+        const number = toOrderNumber(text);
+        if (number) return number;
+        ctx.addIssue({ code: "custom", message: "Check this order number" });
+        return z.NEVER;
+      }),
+    phone: phoneField.optional(),
+    key: z
+      .string()
+      .regex(/^[0-9a-f]{32}$/, "Check this link")
+      .optional(),
+  })
+  .refine((input) => input.phone || input.key, "Add the phone number you ordered with");
+export type TrackInput = z.output<typeof trackSchema>;
+
 export const orderSchema = z.object({
   /** Made once per checkout. Sending it again returns the same order. */
   clientKey: z.uuid(),
   name: z.string().trim().min(1, "Add your name").max(80, "Use 80 characters or fewer"),
-  phone: z
-    .string()
-    .max(30, "Check this phone number")
-    .transform((text, ctx) => {
-      const phone = toPhone(text);
-      if (phone) return phone;
-      ctx.addIssue({ code: "custom", message: "Check this phone number" });
-      return z.NEVER;
-    }),
+  phone: phoneField,
   email: z
     .union([z.literal(""), z.email("Check this email address").max(200)])
     .nullish()
@@ -110,6 +143,31 @@ export type PlacedOrder = {
   totalCents: number;
   createdAt: Date | string;
   items: OrderLine[];
+};
+
+/** What someone with the order number and phone sees. The landmark and team notes stay out. */
+export type TrackedOrder = Pick<
+  PlacedOrder,
+  | "number"
+  | "stage"
+  | "deliveryType"
+  | "region"
+  | "district"
+  | "deliveryCents"
+  | "totalCents"
+  | "createdAt"
+  | "items"
+> & {
+  firstName: string;
+  /** The last two digits. */
+  phoneEnd: string;
+  branch: Omit<ShopBranch, "id" | "imageUrl"> | null;
+  /** Calls nobody answered while the order waits to be confirmed. */
+  missed: { count: number; lastAt: Date | string } | null;
+  /** When the order reached each step. Null for steps it hasn't reached. */
+  confirmedAt: Date | string | null;
+  withDriverAt: Date | string | null;
+  deliveredAt: Date | string | null;
 };
 
 /** Why an order was stopped, so checkout can show what to change. */

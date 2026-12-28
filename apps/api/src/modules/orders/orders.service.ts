@@ -1,14 +1,21 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
   OrderInput,
   OrderProblem,
   PlacedOrder,
   ShopProduct,
+  TrackedOrder,
+  TrackInput,
 } from '@fonex/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { productInclude, toShopProduct } from '../catalogue/catalogue.mapper';
 import { newOrderNumber } from './order-number';
+import { isTrackKey } from './track-key';
 
 const ATTEMPTS = 3;
 
@@ -39,6 +46,39 @@ export const placedOrderSelect = {
       quantity: true,
     },
     orderBy: { position: 'asc' },
+  },
+} satisfies Prisma.OrderSelect;
+
+const trackedSelect = {
+  number: true,
+  stage: true,
+  customerName: true,
+  customerPhone: true,
+  deliveryType: true,
+  region: true,
+  district: true,
+  deliveryCents: true,
+  totalCents: true,
+  createdAt: true,
+  missedCalls: true,
+  items: placedOrderSelect.items,
+  branch: {
+    select: {
+      name: true,
+      city: true,
+      address: true,
+      phone: true,
+      whatsapp: true,
+      openDays: true,
+      opensAt: true,
+      closesAt: true,
+      latitude: true,
+      longitude: true,
+    },
+  },
+  events: {
+    select: { type: true, createdAt: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   },
 } satisfies Prisma.OrderSelect;
 
@@ -97,6 +137,41 @@ export class OrdersService {
         if (attempt === ATTEMPTS) throw error;
       }
     }
+  }
+
+  /** A wrong number and a wrong phone get the same answer, so nobody can test which orders exist. */
+  async track({ number, phone, key }: TrackInput): Promise<TrackedOrder> {
+    const allowed = key ? isTrackKey(number, key) : phone !== undefined;
+    const found =
+      allowed &&
+      (await this.prisma.order.findFirst({
+        where: { number, ...(key ? {} : { customerPhone: phone }) },
+        select: trackedSelect,
+      }));
+    if (!found)
+      throw new NotFoundException(
+        'We can’t find an order with that number and phone. Check both and try again.',
+      );
+    const { customerName, customerPhone, missedCalls, events, ...order } =
+      found;
+    // An order can go back a step, so the newest time counts, and only for steps it still has.
+    const at = (
+      type: (typeof events)[number]['type'],
+      ...stages: (typeof order.stage)[]
+    ) =>
+      stages.includes(order.stage)
+        ? (events.find((e) => e.type === type)?.createdAt ?? null)
+        : null;
+    const lastAt = at('no_answer', 'to_confirm');
+    return {
+      ...order,
+      firstName: customerName.split(/\s+/)[0],
+      phoneEnd: customerPhone.slice(-2),
+      missed: lastAt && { count: missedCalls, lastAt },
+      confirmedAt: at('confirmed', 'ready', 'with_driver', 'delivered'),
+      withDriverAt: at('with_driver', 'with_driver', 'delivered'),
+      deliveredAt: at('delivered', 'delivered'),
+    };
   }
 
   private findByKey(clientKey: string) {
