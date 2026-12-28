@@ -63,7 +63,11 @@ export type OrderEventType =
   | "no_answer"
   | "cancelled";
 
-export type AdminOrderRow = PlacedOrder & { missedCalls: number };
+export type AdminOrderRow = PlacedOrder & {
+  missedCalls: number;
+  /** The secret part of the customer's tracking link. Null when the server can't make one. */
+  trackKey: string | null;
+};
 
 export type AdminOrder = AdminOrderRow & {
   customerEmail: string | null;

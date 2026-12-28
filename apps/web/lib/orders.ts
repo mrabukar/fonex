@@ -1,6 +1,7 @@
 import type { AdminOrder, AdminOrderRow, OrderStage } from "@fonex/shared";
 import { whatsAppLink } from "./branches";
 import { dateTime } from "./format";
+import { trackLink } from "./track-order";
 
 export const ORDERS = "/api/admin/orders";
 
@@ -68,6 +69,21 @@ export const orderChat = (order: AdminOrderRow) =>
     order.customerPhone,
     `Hi ${order.customerName.split(/\s+/)[0]}, this is Fonex about your order ${order.number}.`,
   );
+
+/** A WhatsApp message with the private tracking link, for orders that are on their way. */
+export function trackingChat(order: AdminOrderRow) {
+  if (!order.trackKey || (order.stage !== "ready" && order.stage !== "with_driver")) return null;
+  const news =
+    order.stage === "with_driver"
+      ? `is on its way to ${order.district}`
+      : order.deliveryType === "collect"
+        ? `is ready for pickup at ${order.branchName}`
+        : "is confirmed";
+  return whatsAppLink(
+    order.customerPhone,
+    `Hi ${order.customerName.split(/\s+/)[0]}, this is Fonex. Your order ${order.number} ${news}. Follow it here: ${trackLink(order.number, order.trackKey)}`,
+  );
+}
 
 /** +252612345678 as 061 234 5678, the way people here say it. */
 export function phoneText(phone: string) {

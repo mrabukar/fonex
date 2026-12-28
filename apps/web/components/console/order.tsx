@@ -19,6 +19,7 @@ import {
   paperName,
   stageMarks,
   stepText,
+  trackingChat,
 } from "@/lib/orders";
 import { useNow } from "@/lib/use-now";
 import { usePoll } from "@/lib/use-poll";
@@ -152,6 +153,7 @@ export function OrderPage({ number }: { number: string }) {
   const count = order.items.reduce((sum, i) => sum + i.quantity, 0);
   const typed = note !== null && note.trim() !== (order.teamNote ?? "");
   const chat = orderChat(order);
+  const tracking = trackingChat(order);
   const move = (what: string, to: AdminOrder["stage"]) =>
     void save(what, () => apiClient.post(`${path}/move`, { from: order.stage, to }));
 
@@ -225,6 +227,12 @@ export function OrderPage({ number }: { number: string }) {
                     ? `No answer, tried ${plural(order.missedCalls, "time")}`
                     : "No answer"}
               </button>
+            )}
+            {tracking && (
+              <a href={tracking} target="_blank" rel="noopener noreferrer" className="btn inv">
+                <Icon name="chat" size={18} />
+                Send tracking link
+              </a>
             )}
             {previous && (
               <button

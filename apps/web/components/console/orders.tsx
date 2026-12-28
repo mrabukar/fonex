@@ -32,6 +32,7 @@ import {
   stageMarks,
   stageText,
   stepText,
+  trackingChat,
   wayText,
 } from "@/lib/orders";
 import { useListView } from "@/lib/use-list-view";
@@ -301,9 +302,20 @@ export function Orders() {
 
       {moved && (
         <div className="bulk" role="status">
-          <span style={{ flex: 1 }}>
+          <span className="said">
             {moved.customerName}: {stageText(moved).toLowerCase()}
           </span>
+          {trackingChat(moved) && (
+            <a
+              href={trackingChat(moved)!}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn s"
+            >
+              <Icon name="chat" size={18} />
+              Send tracking link
+            </a>
+          )}
           <button
             type="button"
             className="btn s"
@@ -362,6 +374,7 @@ function Row({
   const page = `/admin/orders/${o.number}`;
   const next = nextStage(o);
   const calling = o.stage === "to_confirm";
+  const tracking = trackingChat(o);
   const late = calling && now && now.getTime() - new Date(o.createdAt).getTime() > HOUR;
   return (
     <div className="ar oc">
@@ -466,6 +479,17 @@ function Row({
               <Icon name="chat" size={18} />
               WhatsApp
             </a>
+            {tracking && (
+              <a
+                href={tracking}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMenu(null)}
+              >
+                <Icon name="truck" size={18} />
+                Send tracking link
+              </a>
+            )}
             <button type="button" onClick={pick(onInvoice)}>
               <Icon name="file" size={18} />
               {paperName(o)}

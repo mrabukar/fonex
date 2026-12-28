@@ -314,6 +314,33 @@ describe('orders in the admin', () => {
       await find(number, '12').expect(400);
     });
 
+    it('opens an order from its private link, and only that order', async () => {
+      const number = await order();
+      const other = await order();
+      const { trackKey } = await get(number);
+      expect(trackKey).toMatch(/^[0-9a-f]{32}$/);
+      expect((await list()).data.map((o) => o.trackKey)).toContain(trackKey);
+      const open = (body: object) =>
+        t
+          .stranger()
+          .post('/api/orders/track', body)
+          .set('X-Forwarded-For', '41.80.0.4');
+      const seen = await open({ number, key: trackKey }).expect(200);
+      expect(seen.body).toMatchObject({ number, firstName: 'Ahmed' });
+      expect(JSON.stringify(seen.body)).not.toContain(trackKey);
+
+      await open({ number: other, key: trackKey }).expect(404);
+      await open({ number, key: '0'.repeat(32) }).expect(404);
+      // A right phone doesn't rescue a wrong key.
+      await open({
+        number,
+        key: '0'.repeat(32),
+        phone: '0612345678',
+      }).expect(404);
+      await open({ number, key: 'x' }).expect(400);
+      await open({ number }).expect(400);
+    });
+
     it('limits how often one visitor can try, apart from ordering', async () => {
       const from = '41.80.0.2';
       for (let i = 0; i < 60; i++)

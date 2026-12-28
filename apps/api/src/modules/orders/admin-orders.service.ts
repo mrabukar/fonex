@@ -18,6 +18,7 @@ import {
 } from '@fonex/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { placedOrderSelect } from './orders.service';
+import { trackKey } from './track-key';
 
 type Who = { id: string; name: string };
 
@@ -48,6 +49,11 @@ const orderSelect = {
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   },
 } satisfies Prisma.OrderSelect;
+
+const withKey = <T extends { number: string }>(order: T) => ({
+  ...order,
+  trackKey: trackKey(order.number),
+});
 
 const isDone = (stage?: OrderStage) =>
   stage === 'delivered' || stage === 'cancelled';
@@ -88,7 +94,10 @@ export class AdminOrdersService {
     const total = stage
       ? counts[stage]
       : Object.values(counts).reduce((sum, count) => sum + count, 0);
-    return { ...toPaginatedResult(rows, total, page, pageSize), counts };
+    return {
+      ...toPaginatedResult(rows.map(withKey), total, page, pageSize),
+      counts,
+    };
   }
 
   async countWaiting() {
@@ -103,7 +112,7 @@ export class AdminOrdersService {
       select: orderSelect,
     });
     if (!order) throw this.missing();
-    return order;
+    return withKey(order);
   }
 
   /** The last step also marks it paid, and going back undoes that. */
@@ -148,11 +157,13 @@ export class AdminOrdersService {
 
   async setNote(number: string, teamNote: string | null): Promise<AdminOrder> {
     await this.findOne(number);
-    return this.prisma.order.update({
-      where: { number },
-      data: { teamNote },
-      select: orderSelect,
-    });
+    return withKey(
+      await this.prisma.order.update({
+        where: { number },
+        data: { teamNote },
+        select: orderSelect,
+      }),
+    );
   }
 
   /** Changes to one order take turns, and each one is saved together with its history. */
@@ -181,7 +192,7 @@ export class AdminOrdersService {
           'Someone else just changed this order. Check it before you continue.',
         );
       const { data, event } = decide(order);
-      return tx.order.update({
+      const after = await tx.order.update({
         where: { number },
         data: {
           ...data,
@@ -189,6 +200,7 @@ export class AdminOrdersService {
         },
         select: orderSelect,
       });
+      return withKey(after);
     }, SAVE_OPTIONS);
   }
 
