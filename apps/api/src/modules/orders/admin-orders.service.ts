@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import {
   nextStage,
   orderStageValues,
+  payHolds,
   previousStage,
   toPaginatedResult,
   type AdminOrder,
@@ -16,14 +17,15 @@ import {
   type OrderMove,
   type OrderStage,
 } from '@fonex/shared';
+import { money } from '../../email/templates/layout';
 import { PrismaService } from '../../prisma/prisma.service';
 import { placedOrderSelect } from './orders.service';
 import { trackKey } from './track-key';
 
-type Who = { id: string; name: string };
+export type Who = { id: string; name: string };
 
 // The development database is far away, so a few round trips can take seconds.
-const SAVE_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+export const SAVE_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
 
 const rowSelect = {
   ...placedOrderSelect,
@@ -37,6 +39,9 @@ const orderSelect = {
   note: true,
   teamNote: true,
   paidAt: true,
+  payFrom: true,
+  payTo: true,
+  paySentAt: true,
   branch: { select: { city: true, address: true } },
   events: {
     select: {
@@ -48,6 +53,16 @@ const orderSelect = {
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   },
+} satisfies Prisma.OrderSelect;
+
+const changeSelect = {
+  stage: true,
+  deliveryType: true,
+  payMethod: true,
+  payState: true,
+  paidCents: true,
+  totalCents: true,
+  paidAt: true,
 } satisfies Prisma.OrderSelect;
 
 const withKey = <T extends { number: string }>(order: T) => ({
@@ -102,7 +117,14 @@ export class AdminOrdersService {
 
   async countWaiting() {
     return {
-      count: await this.prisma.order.count({ where: { stage: 'to_confirm' } }),
+      count: await this.prisma.order.count({
+        where: {
+          OR: [
+            { stage: 'to_confirm' },
+            { payState: { in: ['checking', 'refund_due'] } },
+          ],
+        },
+      }),
     };
   }
 
@@ -115,14 +137,26 @@ export class AdminOrdersService {
     return withKey(order);
   }
 
-  /** The last step also marks it paid, and going back undoes that. */
+  /** The last step also marks it paid, and going back undoes that, unless a wallet paid it. */
   move(number: string, { from, to }: OrderMove, who: Who) {
     return this.change(number, from, who, (order) => {
       const forward = nextStage(order) === to;
       if (!forward && previousStage(order) !== to)
         throw new ConflictException('This order can’t go to that step.');
+      if (forward && payHolds(order))
+        throw new ConflictException(
+          'Check the payment first, or change it to pay on delivery.',
+        );
       return {
-        data: { stage: to, paidAt: to === 'delivered' ? new Date() : null },
+        data: {
+          stage: to,
+          paidAt:
+            to === 'delivered'
+              ? (order.paidAt ?? new Date())
+              : order.payState === 'paid'
+                ? order.paidAt
+                : null,
+        },
         // A step forward is never "to confirm", and cancelling has its own way.
         event: {
           type: forward
@@ -142,15 +176,39 @@ export class AdminOrdersService {
     }));
   }
 
-  cancel(number: string, { from, reason }: OrderCancel, who: Who) {
+  cancel(
+    number: string,
+    { from, reason, refund, refundReference }: OrderCancel,
+    who: Who,
+  ) {
     return this.change(number, from, who, (order) => {
       if (isDone(order.stage))
         throw new ConflictException(
           'This order is finished, so it can’t be cancelled.',
         );
+      if (order.paidCents && !refund)
+        throw new ConflictException(
+          'This order was paid, so the money has to go back. Load the page again.',
+        );
+      if (!order.paidCents)
+        return {
+          data: { stage: 'cancelled' },
+          event: { type: 'cancelled', detail: reason },
+        };
+      const sent = refund === 'sent';
       return {
-        data: { stage: 'cancelled' },
-        event: { type: 'cancelled', detail: reason },
+        data: {
+          stage: 'cancelled',
+          payState: sent ? 'refunded' : 'refund_due',
+          paidAt: null,
+        },
+        event: {
+          type: 'cancelled',
+          // The page shows a refund that still has to be sent.
+          detail: sent
+            ? `${reason}. ${money(order.paidCents)} sent back${refundReference ? `, reference ${refundReference}` : ''}`
+            : reason,
+        },
       };
     });
   }
@@ -167,13 +225,14 @@ export class AdminOrdersService {
   }
 
   /** Changes to one order take turns, and each one is saved together with its history. */
-  private change(
+  change(
     number: string,
-    from: OrderStage,
+    /** The stage the screen showed. Null when the stage doesn't matter. */
+    from: OrderStage | null,
     who: Who,
     decide: (
       order: Prisma.OrderGetPayload<{
-        select: { stage: true; deliveryType: true };
+        select: typeof changeSelect;
       }>,
     ) => {
       data: Prisma.OrderUpdateInput;
@@ -184,10 +243,10 @@ export class AdminOrdersService {
       await tx.$queryRaw`SELECT 1 FROM "shop_order" WHERE "number" = ${number} FOR UPDATE`;
       const order = await tx.order.findUnique({
         where: { number },
-        select: { stage: true, deliveryType: true },
+        select: changeSelect,
       });
       if (!order) throw this.missing();
-      if (order.stage !== from)
+      if (from && order.stage !== from)
         throw new ConflictException(
           'Someone else just changed this order. Check it before you continue.',
         );
@@ -204,8 +263,10 @@ export class AdminOrdersService {
     }, SAVE_OPTIONS);
   }
 
-  private matches({ place, q }: OrderListQuery): Prisma.OrderWhereInput {
+  private matches({ place, pay, q }: OrderListQuery): Prisma.OrderWhereInput {
     const where: Prisma.OrderWhereInput = {};
+    if (pay === 'checking' || pay === 'refund_due') where.payState = pay;
+    else if (pay) where.payMethod = pay;
     if (place === 'deliver' || place === 'collect') where.deliveryType = place;
     else if (place) where.branchId = place;
     if (q) {

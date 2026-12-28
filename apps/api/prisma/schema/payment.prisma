@@ -1,0 +1,54 @@
+enum PaymentMethod {
+  on_delivery
+  evc_plus
+  edahab
+  zaad
+  premier_wallet
+}
+
+/// Where the money sent with a wallet is. An order that is paid when it arrives stays at "later".
+enum PayState {
+  later
+  waiting
+  checking
+  not_found
+  part
+  paid
+  refund_due
+  refunded
+}
+
+// The migration also allows only one main number for each wallet.
+/// The number customers send money to. A new number is off until a test payment arrived on it.
+model PayAccount {
+  id         String             @id @default(cuid())
+  wallet     PaymentMethod
+  /// Empty for the shop's main number.
+  branchId   String?
+  branch     Branch?            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  receiver   String
+  /// The name customers see before they enter their PIN.
+  holderName String
+  testedAt   DateTime?
+  active     Boolean            @default(false)
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+  changes    PayAccountChange[]
+
+  @@unique([wallet, branchId])
+  @@map("pay_account")
+}
+
+/// Who changed where the money goes. Nothing here is ever changed or removed.
+model PayAccountChange {
+  id        String     @id @default(cuid())
+  accountId String
+  account   PayAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  text      String
+  userId    String
+  userName  String
+  createdAt DateTime   @default(now())
+
+  @@index([createdAt])
+  @@map("pay_account_change")
+}

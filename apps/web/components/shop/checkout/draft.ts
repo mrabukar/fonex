@@ -1,3 +1,4 @@
+import type { PaymentMethod } from "@fonex/shared";
 import { useEffect, useState } from "react";
 
 export type Draft = {
@@ -10,6 +11,8 @@ export type Draft = {
   landmark: string;
   note: string;
   branchId: string;
+  /** Empty until it is chosen. */
+  pay: PaymentMethod | "";
 };
 
 const blank: Draft = {
@@ -22,6 +25,7 @@ const blank: Draft = {
   landmark: "",
   note: "",
   branchId: "",
+  pay: "",
 };
 
 let kept = blank;

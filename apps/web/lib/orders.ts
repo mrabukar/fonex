@@ -1,6 +1,13 @@
-import type { AdminOrder, AdminOrderRow, OrderStage } from "@fonex/shared";
+import {
+  dueCents,
+  methodName,
+  payHolds,
+  type AdminOrder,
+  type AdminOrderRow,
+  type OrderStage,
+} from "@fonex/shared";
 import { whatsAppLink } from "./branches";
-import { dateTime } from "./format";
+import { dateTime, total } from "./format";
 import { trackLink } from "./track-order";
 
 export const ORDERS = "/api/admin/orders";
@@ -28,26 +35,39 @@ export function stageText({ stage, deliveryType }: Going) {
 }
 
 /** What the button for the next step says. */
-export function stepText({ stage, deliveryType }: Going) {
+export function stepText({
+  stage,
+  deliveryType,
+  payState,
+}: Going & Pick<AdminOrderRow, "payState">) {
+  const paid = payState === "paid" ? "" : " and paid";
   const steps: Partial<Record<OrderStage, string>> = {
     to_confirm: "Confirm order",
-    ready: deliveryType === "collect" ? "Picked up and paid" : "Send out for delivery",
-    with_driver: "Delivered and paid",
+    ready: deliveryType === "collect" ? `Picked up${paid}` : "Send out for delivery",
+    with_driver: `Delivered${paid}`,
   };
   return steps[stage];
 }
 
 export function eventText(
   { type, detail }: AdminOrder["events"][number],
-  deliveryType: AdminOrder["deliveryType"],
+  { deliveryType, payState }: Pick<AdminOrder, "deliveryType" | "payState">,
 ) {
+  const paid = payState === "paid" ? "" : " and paid";
+  const money = detail ? `: ${detail}` : "";
   return {
     confirmed: "Confirmed",
     with_driver: "Sent out for delivery",
-    delivered: deliveryType === "collect" ? "Picked up and paid" : "Delivered and paid",
+    delivered: `${deliveryType === "collect" ? "Picked up" : "Delivered"}${paid}`,
     back: "Went back a step",
     no_answer: "No answer",
     cancelled: detail ? `Cancelled: ${detail}` : "Cancelled",
+    payment_sent: `Says the money is sent${money}`,
+    payment_received: `Payment received${money}`,
+    payment_not_found: "Payment not found",
+    payment_undone: `Payment undone${money}`,
+    payment_changed: `Payment changed${money}`,
+    payment_refunded: `Refund sent${money}`,
   }[type];
 }
 
@@ -59,9 +79,29 @@ export const placeText = (order: AdminOrderRow) =>
     ? (order.branchName ?? "")
     : `${order.district}, ${order.region}`;
 
+/** Money sent with a wallet, or "" when it is paid at the door. */
+export function payText(order: AdminOrderRow) {
+  const name = methodName(order.payMethod);
+  if (order.stage === "cancelled" && payHolds(order) && order.payState !== "checking") return "";
+  return {
+    later: "",
+    waiting: `Waiting for ${name}`,
+    checking: `Check ${name}`,
+    not_found: `${name} not found`,
+    part: order.stage === "delivered" ? "" : `${total(dueCents(order) / 100)} still to pay`,
+    paid: `Paid with ${name}`,
+    refund_due: "Refund to send",
+    refunded: "Refunded",
+  }[order.payState];
+}
+
+/** Someone from the team has to look at the money. */
+export const payNeedsTeam = ({ payState }: Pick<AdminOrderRow, "payState">) =>
+  payState === "checking" || payState === "refund_due";
+
 /** An invoice until it is paid, and a receipt after that. */
-export const paperName = ({ stage }: Pick<AdminOrderRow, "stage">) =>
-  stage === "delivered" ? "Receipt" : "Invoice";
+export const paperName = ({ stage, payState }: Pick<AdminOrderRow, "stage" | "payState">) =>
+  stage === "delivered" || (stage !== "cancelled" && payState === "paid") ? "Receipt" : "Invoice";
 
 /** A WhatsApp message to the customer that already says who is writing. */
 export const orderChat = (order: AdminOrderRow) =>

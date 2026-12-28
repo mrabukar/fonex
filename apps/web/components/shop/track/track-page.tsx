@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
-import { toOrderNumber, type TrackedOrder } from "@fonex/shared";
+import { payHolds, toOrderNumber, type TrackedOrder } from "@fonex/shared";
 import { useHydrated } from "@/lib/mock/create-store";
 import {
   isUnknownOrder,
@@ -14,9 +14,12 @@ import {
 } from "@/lib/track-order";
 import { usePoll } from "@/lib/use-poll";
 import { OrderFinder } from "./order-finder";
+import { PayNow } from "@/components/shop/pay/pay-now";
 import { OrderProgress } from "./order-progress";
 
 const EVERY = 60_000;
+/** Someone waits for the team to find a payment. */
+const EVERY_PAYMENT = 30_000;
 
 const onHash = (run: () => void) => {
   window.addEventListener("hashchange", run);
@@ -113,18 +116,50 @@ function Tracker({
     lost.current = onUnknown;
   }, [onUnknown]);
 
+  /** An older answer that is still on its way is ignored. */
+  const latest = useRef(0);
+  const [again, setAgain] = useState(false);
+  const proof = useMemo(() => (secret ? { key: secret } : { phone }), [secret, phone]);
+
   const load = useCallback(async () => {
+    const turn = ++latest.current;
     try {
-      setOrder(await trackOrder(number, secret ? { key: secret } : { phone }));
+      const next = await trackOrder(number, proof);
+      if (turn !== latest.current) return;
+      setOrder(next);
       setProblem("");
     } catch (err) {
+      if (turn !== latest.current) return;
       if (isUnknownOrder(err)) lost.current();
       else setProblem(trackProblem(err));
     }
-  }, [number, phone, secret]);
-  usePoll(load, EVERY);
+  }, [number, proof]);
+  usePoll(load, order && payHolds(order) ? EVERY_PAYMENT : EVERY);
 
-  if (order) return <OrderProgress order={order} outdated={Boolean(problem)} />;
+  function change(next: TrackedOrder) {
+    latest.current++;
+    setAgain(false);
+    setOrder(next);
+  }
+
+  if (order) {
+    const open = order.stage !== "cancelled" && order.stage !== "delivered";
+    // Confirmed with a part paid means the team agreed to take the rest at the door.
+    const toPay =
+      order.payState === "waiting" ||
+      (order.payState === "part" && order.stage === "to_confirm") ||
+      (order.payState === "not_found" && again);
+    return (
+      <OrderProgress
+        order={order}
+        proof={proof}
+        outdated={Boolean(problem)}
+        onChange={change}
+        onPayAgain={() => setAgain(true)}
+        pay={open && toPay ? <PayNow order={order} proof={proof} onChange={change} /> : null}
+      />
+    );
+  }
   if (problem)
     return (
       <div role="alert">

@@ -20,6 +20,9 @@ const order: NewOrder = {
   subtotalCents: 123800,
   deliveryCents: 300,
   totalCents: 124100,
+  payMethod: 'on_delivery',
+  payState: 'later',
+  paidCents: 0,
   createdAt: '2026-12-28T09:05:00Z',
   items: [
     {

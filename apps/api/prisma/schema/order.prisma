@@ -19,17 +19,25 @@ enum OrderEventType {
   back
   no_answer
   cancelled
+  /// The customer says so. Only payment_received means it arrived.
+  payment_sent
+  payment_received
+  payment_not_found
+  payment_undone
+  /// Another way to pay.
+  payment_changed
+  payment_refunded
 }
 
 // The migration also checks that the totals add up and that each delivery type has its details.
 /// Everything the customer saw is copied here, so later changes in the admin never alter an order.
 model Order {
-  id            String       @id @default(cuid())
+  id            String        @id @default(cuid())
   /// What the customer quotes, such as FX-7K3M9Q.
-  number        String       @unique
+  number        String        @unique
   /// Made once by the browser, so pressing the button twice makes one order.
-  clientKey     String       @unique
-  stage         OrderStage   @default(to_confirm)
+  clientKey     String        @unique
+  stage         OrderStage    @default(to_confirm)
   customerName  String
   /// Always saved as +252612345678.
   customerPhone String
@@ -41,24 +49,34 @@ model Order {
   note          String?
   /// Only when the customer collects it.
   branchId      String?
-  branch        Branch?      @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  branch        Branch?       @relation(fields: [branchId], references: [id], onDelete: Restrict)
   branchName    String?
   /// US cents, like every amount here.
   subtotalCents Int
   deliveryCents Int
   totalCents    Int
+  /// When all of it was paid, through a wallet or at the door.
   paidAt        DateTime?
+  payMethod     PaymentMethod @default(on_delivery)
+  payState      PayState      @default(later)
+  /// What arrived through a wallet. Money taken at the door isn't in here.
+  paidCents     Int           @default(0)
+  /// What the customer says: the number they paid from and to, and when.
+  payFrom       String?
+  payTo         String?
+  paySentAt     DateTime?
   /// How often the team called and nobody answered.
-  missedCalls   Int          @default(0)
+  missedCalls   Int           @default(0)
   /// Only for the team. Customers never see it.
   teamNote      String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
   items         OrderItem[]
   events        OrderEvent[]
 
   @@index([branchId])
   @@index([stage, createdAt])
+  @@index([payState])
   @@map("shop_order")
 }
 
@@ -98,7 +116,7 @@ model OrderEvent {
   type      OrderEventType
   /// Why it was cancelled.
   detail    String?
-  /// Who did it. The name is a copy, so the history stays right after someone leaves.
+  /// Who did it: someone from the team, or "customer". The name is a copy, so the history stays right after someone leaves.
   userId    String
   userName  String
   createdAt DateTime       @default(now())

@@ -1,4 +1,4 @@
-import type { PlacedOrder } from '@fonex/shared';
+import { methodName, type PlacedOrder } from '@fonex/shared';
 import {
   cell,
   emailPage,
@@ -26,6 +26,17 @@ const wayText = (order: NewOrder) =>
 
 const feeText = (order: NewOrder) =>
   order.deliveryCents ? money(order.deliveryCents) : 'Free';
+
+/** An order that waits for a wallet payment isn't money to collect at the door. */
+const dueText = (order: NewOrder) =>
+  order.payMethod === 'on_delivery'
+    ? 'To collect from the customer'
+    : `The customer pays with ${methodName(order.payMethod)}`;
+
+const titleText = (order: NewOrder) =>
+  order.payMethod === 'on_delivery'
+    ? `Call ${order.customerName} to confirm`
+    : `${order.customerName} is paying with ${methodName(order.payMethod)}`;
 
 export const newOrderSubject = (order: NewOrder) =>
   `New order ${order.number}: ${money(order.totalCents)}, ${
@@ -56,7 +67,7 @@ export function newOrderHtml(order: NewOrder, url: string): string {
 
   return emailPage({
     kind: `New order ${order.number}`,
-    title: `Call ${order.customerName} to confirm`,
+    title: titleText(order),
     at: order.createdAt,
     button: 'Open the order',
     url,
@@ -79,7 +90,7 @@ export function newOrderHtml(order: NewOrder, url: string): string {
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:${LINE};">${items}
                   ${sumRow('Items', money(order.subtotalCents), `color:${SOFT};padding-top:14px;`)}
                   ${sumRow(order.deliveryType === 'collect' ? 'Pickup' : 'Delivery', feeText(order), `color:${SOFT};padding-top:4px;`)}
-                  ${sumRow('To collect from the customer', money(order.totalCents), 'font-size:17px;font-weight:bold;padding-top:10px;')}
+                  ${sumRow(dueText(order), money(order.totalCents), 'font-size:17px;font-weight:bold;padding-top:10px;')}
                 </table>`,
   });
 }
@@ -87,7 +98,7 @@ export function newOrderHtml(order: NewOrder, url: string): string {
 export function newOrderText(order: NewOrder, url: string): string {
   return [
     `New order ${order.number}`,
-    `Call ${order.customerName} to confirm: ${phoneText(order.customerPhone)}`,
+    `${titleText(order)}: ${phoneText(order.customerPhone)}`,
     order.customerEmail,
     '',
     wayText(order),
@@ -99,7 +110,7 @@ export function newOrderText(order: NewOrder, url: string): string {
         `${item.quantity} × ${[item.name, optionText(item)].filter(Boolean).join(', ')}: ${money(item.unitCents * item.quantity)}`,
     ),
     `${order.deliveryType === 'collect' ? 'Pickup' : 'Delivery'}: ${feeText(order)}`,
-    `To collect from the customer: ${money(order.totalCents)}`,
+    `${dueText(order)}: ${money(order.totalCents)}`,
     '',
     `Open the order: ${url}`,
   ]

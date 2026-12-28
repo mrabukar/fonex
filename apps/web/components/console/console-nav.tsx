@@ -20,6 +20,7 @@ const shopItems: Item[] = [
   { label: "Brands", href: "/admin/brands", icon: "tag" },
   { label: "Branches", href: "/admin/branches", icon: "pin" },
   { label: "Delivery", href: "/admin/delivery", icon: "truck" },
+  { label: "Payments", href: "/admin/payments", icon: "card" },
   { label: "Homepage", href: "/admin/homepage", icon: "home" },
   { label: "News", href: "/admin/news", icon: "news" },
   { label: "Partners", href: "/admin/partners", icon: "store" },
@@ -29,7 +30,7 @@ const moreItems = shopItems.slice(1);
 
 type AccountProps = { email: string; onChangePassword: () => void; onSignOut: () => void };
 
-/** How many orders or messages wait for the team. It keeps the last count when the server can't be reached. */
+/** How many orders, payments or messages wait for the team. It keeps the last count when the server can't be reached. */
 function useWaiting(path: string, onChanged: (run: () => void) => () => void) {
   const [count, setCount] = useState(0);
   const load = useCallback(() => {

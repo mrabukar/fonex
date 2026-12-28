@@ -4,6 +4,7 @@ export function Option({
   title,
   note,
   off = false,
+  mark,
   onPick,
 }: {
   id?: string;
@@ -12,6 +13,8 @@ export function Option({
   note: string;
   /** It stays readable, so shoppers can see why they can't choose it. */
   off?: boolean;
+  /** A logo on the right. */
+  mark?: React.ReactNode;
   onPick: () => void;
 }) {
   return (
@@ -25,11 +28,12 @@ export function Option({
       onClick={off ? undefined : onPick}
     >
       <span className="rad" />
-      <span style={{ minWidth: 0 }}>
+      <span style={{ minWidth: 0, flex: 1 }}>
         <b>{title}</b>
         <br />
         <span className="sm mut">{note}</span>
       </span>
+      {mark}
     </button>
   );
 }

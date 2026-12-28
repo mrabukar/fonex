@@ -12,10 +12,12 @@ import type {
   ShopProduct,
   TrackedOrder,
   TrackInput,
+  Wallet,
 } from '@fonex/shared';
 import { EmailService } from '../../email/email.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { productInclude, toShopProduct } from '../catalogue/catalogue.mapper';
+import { PaymentsService } from '../payments/payments.service';
 import { newOrderNumber } from './order-number';
 import { isTrackKey } from './track-key';
 
@@ -34,6 +36,9 @@ export const placedOrderSelect = {
   subtotalCents: true,
   deliveryCents: true,
   totalCents: true,
+  payMethod: true,
+  payState: true,
+  paidCents: true,
   createdAt: true,
   items: {
     select: {
@@ -61,8 +66,13 @@ const trackedSelect = {
   district: true,
   deliveryCents: true,
   totalCents: true,
+  payMethod: true,
+  payState: true,
+  paidCents: true,
   createdAt: true,
   missedCalls: true,
+  payFrom: true,
+  branchId: true,
   items: placedOrderSelect.items,
   branch: {
     select: {
@@ -91,6 +101,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
+    private readonly payments: PaymentsService,
   ) {}
 
   /** Prices and fees come from the database. The browser only says what it showed. */
@@ -112,6 +123,16 @@ export class OrdersService {
         message: 'A price or fee has changed. Check the new total.',
         totalCents,
       });
+    const { payMethod } = input;
+    const wallet = payMethod === 'on_delivery' ? null : payMethod;
+    if (wallet) {
+      const branchId = place.deliveryType === 'collect' ? place.branchId : null;
+      if (!(await this.payments.findForOrder(branchId)).has(wallet))
+        throw stop({
+          code: 'payment_unavailable',
+          message: 'This way to pay was just switched off. Choose another one.',
+        });
+    }
 
     for (let attempt = 1; ; attempt++) {
       try {
@@ -126,6 +147,8 @@ export class OrdersService {
             ...place,
             subtotalCents,
             totalCents,
+            payMethod,
+            payState: wallet ? 'waiting' : 'later',
             items: { create: lines },
           },
           select: placedOrderSelect,
@@ -166,8 +189,50 @@ export class OrdersService {
     }
   }
 
+  async track(input: TrackInput): Promise<TrackedOrder> {
+    const {
+      customerName,
+      customerPhone,
+      missedCalls,
+      payFrom,
+      branchId,
+      events,
+      ...order
+    } = await this.findMine(input);
+    // An order can go back a step, so the newest time counts, and only for steps it still has.
+    const at = (
+      type: (typeof events)[number]['type'],
+      ...stages: (typeof order.stage)[]
+    ) =>
+      stages.includes(order.stage)
+        ? (events.find((e) => e.type === type)?.createdAt ?? null)
+        : null;
+    const lastAt = at('no_answer', 'to_confirm');
+    // Only while there is something to pay, so nobody pays twice.
+    const accounts =
+      order.stage !== 'cancelled' &&
+      order.stage !== 'delivered' &&
+      ['waiting', 'not_found', 'part'].includes(order.payState)
+        ? await this.payments.findForOrder(branchId)
+        : null;
+    return {
+      ...order,
+      firstName: customerName.split(/\s+/)[0],
+      phoneEnd: customerPhone.slice(-2),
+      missed: lastAt && { count: missedCalls, lastAt },
+      confirmedAt: at('confirmed', 'ready', 'with_driver', 'delivered'),
+      withDriverAt: at('with_driver', 'with_driver', 'delivered'),
+      deliveredAt: at('delivered', 'delivered'),
+      payTo: accounts?.get(order.payMethod as Wallet) ?? null,
+      payFromEnd: payFrom?.slice(-2) ?? null,
+      otherWallets: [...(accounts?.keys() ?? [])].filter(
+        (wallet) => wallet !== order.payMethod,
+      ),
+    };
+  }
+
   /** A wrong number and a wrong phone get the same answer, so nobody can test which orders exist. */
-  async track({ number, phone, key }: TrackInput): Promise<TrackedOrder> {
+  async findMine({ number, phone, key }: TrackInput) {
     const allowed = key ? isTrackKey(number, key) : phone !== undefined;
     const found =
       allowed &&
@@ -179,26 +244,7 @@ export class OrdersService {
       throw new NotFoundException(
         'We can’t find an order with that number and phone. Check both and try again.',
       );
-    const { customerName, customerPhone, missedCalls, events, ...order } =
-      found;
-    // An order can go back a step, so the newest time counts, and only for steps it still has.
-    const at = (
-      type: (typeof events)[number]['type'],
-      ...stages: (typeof order.stage)[]
-    ) =>
-      stages.includes(order.stage)
-        ? (events.find((e) => e.type === type)?.createdAt ?? null)
-        : null;
-    const lastAt = at('no_answer', 'to_confirm');
-    return {
-      ...order,
-      firstName: customerName.split(/\s+/)[0],
-      phoneEnd: customerPhone.slice(-2),
-      missed: lastAt && { count: missedCalls, lastAt },
-      confirmedAt: at('confirmed', 'ready', 'with_driver', 'delivered'),
-      withDriverAt: at('with_driver', 'with_driver', 'delivered'),
-      deliveredAt: at('delivered', 'delivered'),
-    };
+    return found;
   }
 
   private findByKey(clientKey: string) {

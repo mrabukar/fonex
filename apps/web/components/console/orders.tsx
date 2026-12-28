@@ -4,13 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  methodName,
   nextStage,
+  orderPayFilters,
   orderStageValues,
+  payHolds,
   previousStage,
   type AdminBranch,
   type AdminOrder,
   type AdminOrderList,
   type AdminOrderRow,
+  type OrderPayFilter,
   type OrderStage,
 } from "@fonex/shared";
 import { toast } from "sonner";
@@ -27,6 +31,8 @@ import {
   orderChat,
   ordersChanged,
   paperName,
+  payNeedsTeam,
+  payText,
   phoneText,
   placeText,
   stageMarks,
@@ -38,7 +44,7 @@ import {
 import { useListView } from "@/lib/use-list-view";
 import { useNow } from "@/lib/use-now";
 import { usePoll } from "@/lib/use-poll";
-import { CancelOrder } from "./cancel-order";
+import { CancelOrder, type Cancel } from "./cancel-order";
 import { Invoice } from "./invoice";
 import { messageOf } from "./message-of";
 import { OrderFilter } from "./order-filter";
@@ -64,6 +70,8 @@ export function Orders() {
   const now = useNow();
   const asked = view.params.get("stage") as OrderStage;
   const place = view.params.get("place") ?? "";
+  const askedPay = view.params.get("pay") as OrderPayFilter;
+  const pay = orderPayFilters.includes(askedPay) ? askedPay : undefined;
   const pickup = place !== "" && place !== "deliver";
   // An order for pickup never goes to the driver.
   const stage =
@@ -72,7 +80,7 @@ export function Orders() {
   const q = view.params.get("q") ?? "";
   const { page, size } = view;
 
-  const asking = buildQueryString({ stage, place, q, page, pageSize: size });
+  const asking = buildQueryString({ stage, place, pay, q, page, pageSize: size });
   const [list, setList] = useState<AdminOrderList | null>(null);
   const [answered, setAnswered] = useState("");
   const [branches, setBranches] = useState<AdminBranch[]>([]);
@@ -143,8 +151,8 @@ export function Orders() {
     if (after) toast.success(`${after.customerName}: tried ${plural(after.missedCalls, "time")}`);
   }
 
-  async function cancel(order: AdminOrderRow, reason: string) {
-    const after = await send(order, "cancel", { from: order.stage, reason });
+  async function cancel(order: AdminOrderRow, cancel: Cancel) {
+    const after = await send(order, "cancel", { from: order.stage, ...cancel });
     setCancelling(null);
     if (after) toast.success(`${after.customerName}: order cancelled`);
   }
@@ -152,7 +160,7 @@ export function Orders() {
   async function exportAll() {
     setExporting(true);
     try {
-      const orders = await fetchAllPages<AdminOrderRow>(ORDERS, { stage, place, q });
+      const orders = await fetchAllPages<AdminOrderRow>(ORDERS, { stage, place, pay, q });
       downloadCsv("fonex-orders", [
         [
           "Order",
@@ -164,6 +172,8 @@ export function Orders() {
           "Place",
           "Items",
           "Total",
+          "Payment",
+          "Received",
         ],
         ...orders.map((o) => [
           o.number,
@@ -177,6 +187,8 @@ export function Orders() {
             .map((i) => `${i.quantity} x ${[i.name, i.colour, i.size].filter(Boolean).join(", ")}`)
             .join("; "),
           o.totalCents / 100,
+          payText(o) || methodName(o.payMethod),
+          o.paidCents / 100,
         ]),
       ]);
     } catch (err) {
@@ -214,6 +226,8 @@ export function Orders() {
       <OrderFilter
         place={place}
         branches={branches}
+        pay={pay ?? ""}
+        onPay={(next) => view.set({ pay: next })}
         onChange={(next) =>
           // Pickup has no driver tab, so it can't stay selected.
           view.set(
@@ -278,11 +292,11 @@ export function Orders() {
           {list.data.length === 0 && (
             <div className="empty">
               <Orbit style={{ width: 110, color: "#C6CEE4" }} />
-              <h2 className="h2">{q || place || total ? "Nothing here" : "No orders yet"}</h2>
+              <h2 className="h2">{q || place || pay || total ? "Nothing here" : "No orders yet"}</h2>
               <p className="mut">
                 {q
                   ? "No order matches that search."
-                  : place || total
+                  : place || pay || total
                     ? "No orders like this right now."
                     : "New orders appear here by themselves."}
               </p>
@@ -335,7 +349,7 @@ export function Orders() {
           order={cancelling}
           saving={busy === cancelling.number}
           onClose={() => setCancelling(null)}
-          onCancel={(reason) => void cancel(cancelling, reason)}
+          onCancel={(why) => void cancel(cancelling, why)}
         />
       )}
       {invoice && <Invoice order={invoice} onClose={() => setInvoice(null)} />}
@@ -375,6 +389,7 @@ function Row({
   const next = nextStage(o);
   const calling = o.stage === "to_confirm";
   const tracking = trackingChat(o);
+  const holds = o.stage !== "cancelled" && payHolds(o);
   const late = calling && now && now.getTime() - new Date(o.createdAt).getTime() > HOUR;
   return (
     <div className="ar oc">
@@ -407,13 +422,23 @@ function Row({
           <StageMark stage={stageMarks[o.stage]} />
           {stageText(o)}
         </span>
+        {payText(o) && (
+          <p className={payNeedsTeam(o) || o.payState === "not_found" ? "sm needs" : "sm mut"}>
+            {payText(o)}
+          </p>
+        )}
         {calling && o.missedCalls > 0 && (
           <p className="sm needs">No answer, tried {plural(o.missedCalls, "time")}</p>
         )}
       </div>
       <b className="tot">{price(o.totalCents / 100)}</b>
       <div className="act">
-        {calling ? (
+        {payNeedsTeam(o) ? (
+          <Link href={page} className={o.payState === "checking" ? "btn pri s" : "btn sec2 s"}>
+            {o.payState === "checking" ? "Check payment" : "Send refund"}
+            <span className="sr"> {o.customerName}</span>
+          </Link>
+        ) : calling ? (
           // Calls, and opens the order to confirm it.
           <a
             href={`tel:${o.customerPhone}`}
@@ -455,10 +480,12 @@ function Row({
           <div className={`pop order-menu ${menu}`}>
             {calling ? (
               <>
-                <button type="button" onClick={pick(() => next && onMove(next))}>
-                  <Icon name="check" size={18} />
-                  Confirm order
-                </button>
+                {!holds && (
+                  <button type="button" onClick={pick(() => next && onMove(next))}>
+                    <Icon name="check" size={18} />
+                    Confirm order
+                  </button>
+                )}
                 <button type="button" onClick={pick(onNoAnswer)}>
                   <Icon name="phone" size={18} />
                   No answer

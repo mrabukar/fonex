@@ -3,8 +3,17 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { orderSchema, type DeliveryRegion } from "@fonex/shared";
+import {
+  methodName,
+  orderSchema,
+  wallets as walletInfo,
+  type DeliveryRegion,
+  type PaymentMethod,
+  type ShopWallet,
+  type Wallet,
+} from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
+import { WalletMark } from "@/components/fx/wallet-mark";
 import { Logo } from "@/components/fx/logo";
 import { GoneNote } from "@/components/shop/gone-note";
 import { LoadFailed } from "@/components/shop/load-failed";
@@ -16,6 +25,7 @@ import { plural, total } from "@/lib/format";
 import { useHydrated } from "@/lib/mock/create-store";
 import { supportPhone } from "@/lib/mock/settings";
 import { unitCount } from "@/lib/mock/stores";
+import { keepTracking } from "@/lib/track-order";
 import { BranchChoice } from "./branch-choice";
 import { DistrictSearch } from "./district-search";
 import { type Draft, useDraft } from "./draft";
@@ -41,7 +51,14 @@ const money = (cents: number) => total(cents / 100);
 const feeText = (cents: number) => (cents ? money(cents) : "Free");
 
 /** `regions` is null when the delivery places didn't load. */
-export function CheckoutPage({ regions }: { regions: DeliveryRegion[] | null }) {
+export function CheckoutPage({
+  regions,
+  wallets,
+}: {
+  regions: DeliveryRegion[] | null;
+  wallets: ShopWallet[];
+}) {
+  const router = useRouter();
   const hydrated = useHydrated();
   const { items, gone } = useCartItems();
   const { failed } = useShop();
@@ -49,6 +66,8 @@ export function CheckoutPage({ regions }: { regions: DeliveryRegion[] | null }) 
   // These live here, so they survive when the shop doesn't load after a try.
   const form = useDraft();
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** The order is placed, and the page to pay it is opening. */
+  const [paying, setPaying] = useState(false);
 
   // After a reload the ticket comes back, unless a new cart was started.
   const ticket =
@@ -71,7 +90,13 @@ export function CheckoutPage({ regions }: { regions: DeliveryRegion[] | null }) 
           </div>
         </div>
       </header>
-      {ticket ? (
+      {paying ? (
+        <main className="wrap" style={{ paddingBlock: 72 }}>
+          <p className="lead" role="status">
+            Your order is in. Opening your payment…
+          </p>
+        </main>
+      ) : ticket ? (
         <OrderPlaced placed={ticket} />
       ) : !hydrated ? null : failed ? (
         <main>
@@ -83,10 +108,19 @@ export function CheckoutPage({ regions }: { regions: DeliveryRegion[] | null }) 
       ) : items.length ? (
         <Form
           regions={regions}
+          wallets={wallets}
           form={form}
           notice={notice}
           setNotice={setNotice}
           onPlaced={(next) => {
+            const { number, customerPhone, payMethod } = next.order;
+            if (payMethod !== "on_delivery") {
+              setPaying(true);
+              keepTracking(number, customerPhone);
+              clearCart();
+              form.clear();
+              return router.replace(`/track?order=${number}`);
+            }
             keepLastOrder(next);
             clearCart();
             form.clear();
@@ -110,14 +144,21 @@ export function CheckoutPage({ regions }: { regions: DeliveryRegion[] | null }) 
   );
 }
 
+const walletNote = (wallet: Wallet) =>
+  walletInfo[wallet].starts
+    ? `Pay from your ${walletInfo[wallet].company} phone.`
+    : `Pay in the ${walletInfo[wallet].name} app.`;
+
 function Form({
   regions,
+  wallets,
   form: { draft, change },
   notice,
   setNotice,
   onPlaced,
 }: {
   regions: DeliveryRegion[] | null;
+  wallets: ShopWallet[];
   form: ReturnType<typeof useDraft>;
   notice: Notice | null;
   setNotice: (notice: Notice | null) => void;
@@ -154,6 +195,13 @@ function Form({
       : district &&
         [`${district.name}, ${region!.name}`, draft.landmark.trim()].filter(Boolean).join(". ");
   const placeChosen = way === "collect" ? Boolean(branch) : Boolean(district && draft.landmark);
+  // A branch can have its own number, and a delivery always pays the main one.
+  const offered = wallets
+    .filter((w) => w.main || (way === "collect" && branch && w.branchIds.includes(branch.id)))
+    .map((w) => w.wallet);
+  const ways: PaymentMethod[] = [...offered, "on_delivery"];
+  const pay = offered.length ? ways.find((w) => w === draft.pay) : "on_delivery";
+  const payWith = pay && pay !== "on_delivery" ? methodName(pay) : "";
   const step = draft.step === 3 && !placeChosen ? 2 : draft.step;
 
   const subtotal = items.reduce((sum, i) => sum + i.unitCents * i.quantity, 0);
@@ -213,7 +261,9 @@ function Form({
     } else if (step === 2 && way === "deliver") {
       if (!district) next.districtId = "Choose your district from the list.";
       if (!draft.landmark.trim()) next.landmark = "Add a landmark, so the driver can find you.";
-    } else if (step === 2 && !branch) next.branchId = "Choose a branch.";
+    } else if (step === 2) {
+      if (!branch) next.branchId = "Choose a branch.";
+    } else if (!pay) next.pay = "Choose how you want to pay.";
     return next;
   }
 
@@ -250,6 +300,7 @@ function Form({
               note: draft.note,
             },
       items: items.map((i) => ({ variantId: i.key, quantity: i.quantity })),
+      payMethod: pay,
       totalCents: due,
     });
     setSending(false);
@@ -270,6 +321,7 @@ function Form({
       go(2);
       change({ districtId: "", branchId: "" });
     }
+    if (problem.code === "payment_unavailable") change({ pay: "" });
     if (problem.code === "total_changed")
       setNotice({
         text: problem.message,
@@ -316,6 +368,7 @@ function Form({
       place={(step > 1 && placeText) || ""}
       placeId={(way === "collect" ? branch?.id : district?.id) ?? ""}
       fee={fee === null ? "" : feeText(fee)}
+      payWith={step === 3 ? payWith : ""}
       due={money(due)}
     />
   );
@@ -377,7 +430,7 @@ function Form({
           ))}
           <p className="mut no-tm">Step {step} of 3</p>
           <h2 className="h2" ref={heading} tabIndex={-1} style={{ outline: 0 }}>
-            {QUESTIONS[step]}
+            {step === 3 && offered.length ? "How do you want to pay?" : QUESTIONS[step]}
           </h2>
           {step < 3 && <div className="gone">{goneNote}</div>}
           {step === 1 && (
@@ -519,18 +572,58 @@ function Form({
           )}
           {step === 3 && (
             <div className="stack" style={{ gap: 18, paddingTop: 24 }}>
-              <div className="only-tm on-page">{ticket}</div>
-              <p
-                className="row"
-                style={{ background: "#F4F6FB", borderRadius: 12, padding: "14px 16px" }}
-              >
-                <Icon name="info" />
-                <span>
-                  <b>{way === "collect" ? "Pay at pickup." : "Pay on delivery."}</b> Nothing to pay
-                  now.
-                </span>
-              </p>
+              {offered.length ? (
+                <div className="stack" style={{ gap: 12 }}>
+                  <p className="mut">
+                    Place the order first. If you pay by phone, we then show you exactly what to do.
+                  </p>
+                  <div
+                    className="stack"
+                    style={{ gap: 12 }}
+                    role="radiogroup"
+                    aria-label="How do you want to pay?"
+                    aria-describedby={errors.pay ? "pay-error" : undefined}
+                  >
+                    {ways.map((method, i) => (
+                      <Option
+                        key={method}
+                        id={i ? undefined : "pay"}
+                        on={pay === method}
+                        title={
+                          method !== "on_delivery"
+                            ? methodName(method)
+                            : way === "collect"
+                              ? "Pay at pickup"
+                              : "Pay on delivery"
+                        }
+                        note={
+                          method !== "on_delivery"
+                            ? walletNote(method)
+                            : way === "collect"
+                              ? "Nothing to pay now. Pay at the branch."
+                              : "Nothing to pay now. Pay the driver when it arrives."
+                        }
+                        mark={<WalletMark method={method} size={44} />}
+                        onPick={() => set({ pay: method })}
+                      />
+                    ))}
+                  </div>
+                  {error("pay")}
+                </div>
+              ) : (
+                <p
+                  className="row"
+                  style={{ background: "#F4F6FB", borderRadius: 12, padding: "14px 16px" }}
+                >
+                  <Icon name="info" />
+                  <span>
+                    <b>{way === "collect" ? "Pay at pickup." : "Pay on delivery."}</b> Nothing to
+                    pay now.
+                  </span>
+                </p>
+              )}
               {!refreshing && goneNote}
+              <div className="only-tm on-page">{ticket}</div>
               {problem}
               <button
                 type="submit"
@@ -542,7 +635,9 @@ function Form({
                   ? "Placing your order…"
                   : refreshing
                     ? "Checking the new total…"
-                    : `Place order, ${money(due)}`}
+                    : payWith
+                      ? `Place order, then pay ${money(due)}`
+                      : `Place order, ${money(due)}`}
               </button>
             </div>
           )}

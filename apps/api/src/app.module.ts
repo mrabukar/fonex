@@ -16,6 +16,7 @@ import { NewsModule } from './modules/news/news.module';
 import { BranchesModule } from './modules/branches/branches.module';
 import { DeliveryModule } from './modules/delivery/delivery.module';
 import { OrdersModule } from './modules/orders/orders.module';
+import { PaymentsModule } from './modules/payments/payments.module';
 import { HomepageModule } from './modules/homepage/homepage.module';
 import { HomepageSlidesModule } from './modules/homepage-slides/homepage-slides.module';
 
@@ -43,6 +44,7 @@ const LIMITED: Record<string, string> = { place: 'orders', submit: 'messages' };
     BranchesModule,
     DeliveryModule,
     OrdersModule,
+    PaymentsModule,
     HomepageModule,
     HomepageSlidesModule,
   ],

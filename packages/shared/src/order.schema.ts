@@ -1,5 +1,11 @@
 import { z } from "zod";
 import type { ShopBranch } from "./branch.schema";
+import {
+  paymentMethodValues,
+  type PaymentMethod,
+  type PayState,
+  type Wallet,
+} from "./payment.schema";
 
 /** The most of one colour and version in an order. */
 export const MAX_QUANTITY = 10;
@@ -55,7 +61,7 @@ export function toOrderNumber(text: string) {
 }
 
 /** An order number alone shows nothing. It needs the phone number, or the key from a private link. */
-export const trackSchema = z
+export const trackProof = z
   .object({
     number: z
       .string()
@@ -73,6 +79,7 @@ export const trackSchema = z
       .optional(),
   })
   .refine((input) => input.phone || input.key, "Add the phone number you ordered with");
+export const trackSchema = trackProof;
 export type TrackInput = z.output<typeof trackSchema>;
 
 export const orderSchema = z.object({
@@ -102,6 +109,7 @@ export const orderSchema = z.object({
       (items) => new Set(items.map((i) => i.variantId)).size === items.length,
       "A product is there twice",
     ),
+  payMethod: z.enum(paymentMethodValues).default("on_delivery"),
   /** The total the customer saw. The order stops if it is no longer right. */
   totalCents: z.number().int().min(0),
 });
@@ -143,6 +151,10 @@ export type PlacedOrder = {
   subtotalCents: number;
   deliveryCents: number;
   totalCents: number;
+  payMethod: PaymentMethod;
+  payState: PayState;
+  /** What arrived through a wallet. Money taken at the door isn't in here. */
+  paidCents: number;
   createdAt: Date | string;
   items: OrderLine[];
 };
@@ -157,6 +169,9 @@ export type TrackedOrder = Pick<
   | "district"
   | "deliveryCents"
   | "totalCents"
+  | "payMethod"
+  | "payState"
+  | "paidCents"
   | "createdAt"
   | "items"
 > & {
@@ -170,6 +185,12 @@ export type TrackedOrder = Pick<
   confirmedAt: Date | string | null;
   withDriverAt: Date | string | null;
   deliveredAt: Date | string | null;
+  /** Where to send the money. Null when nothing has to be sent, or the wallet was switched off. */
+  payTo: { receiver: string; holderName: string } | null;
+  /** The last two digits of the number the customer paid from. */
+  payFromEnd: string | null;
+  /** The other wallets this order can be paid with. */
+  otherWallets: Wallet[];
 };
 
 /** Why an order was stopped, so checkout can show what to change. */
@@ -178,5 +199,6 @@ export type OrderProblem = {
 } & (
   | { code: "items_unavailable"; variantIds: string[] }
   | { code: "place_unavailable" }
+  | { code: "payment_unavailable" }
   | { code: "total_changed"; totalCents: number }
 );

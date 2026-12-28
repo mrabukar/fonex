@@ -12,6 +12,16 @@ import {
   newOrderText,
   type NewOrder,
 } from './templates/new-order';
+import {
+  payAccountHtml,
+  payAccountSubject,
+  payAccountText,
+  paymentHtml,
+  paymentSubject,
+  paymentText,
+  type PayAccountNews,
+  type PaymentToCheck,
+} from './templates/payments';
 
 const REQUIRED_ENV_VARS = [
   'SMTP_HOST',
@@ -53,7 +63,8 @@ export class EmailService {
     this.sender = process.env.SMTP_USER!;
     this.notificationEmail = process.env.CONTACT_NOTIFICATION_EMAIL!;
     // One address, or several with commas.
-    this.orderEmail = process.env.ORDER_NOTIFICATION_EMAIL || this.notificationEmail;
+    this.orderEmail =
+      process.env.ORDER_NOTIFICATION_EMAIL || this.notificationEmail;
   }
 
   async sendContactNotification(message: ContactNotification) {
@@ -79,6 +90,32 @@ export class EmailService {
       subject: newOrderSubject(order),
       html: newOrderHtml(order, url),
       text: newOrderText(order, url),
+    });
+  }
+
+  /** A customer says the money is sent. */
+  async sendPaymentToCheck(payment: PaymentToCheck) {
+    const url = adminUrl(`orders/${payment.number}`);
+
+    await this.transporter.sendMail({
+      from: `Fonex Supply Limited <${this.sender}>`,
+      to: this.orderEmail,
+      subject: paymentSubject(payment),
+      html: paymentHtml(payment, url),
+      text: paymentText(payment, url),
+    });
+  }
+
+  /** Someone changed where customers send their money. */
+  async sendPayAccountChanged(news: PayAccountNews) {
+    const url = adminUrl('payments');
+
+    await this.transporter.sendMail({
+      from: `Fonex Supply Limited <${this.sender}>`,
+      to: this.orderEmail,
+      subject: payAccountSubject,
+      html: payAccountHtml(news, url),
+      text: payAccountText(news, url),
     });
   }
 }

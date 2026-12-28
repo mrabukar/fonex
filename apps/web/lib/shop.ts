@@ -7,6 +7,7 @@ import type {
   ShopListItem,
   ShopProduct,
   ShopProductDetails,
+  ShopWallet,
 } from "@fonex/shared";
 import { ApiError, apiClient, fetchAllPages } from "./api-client";
 
@@ -63,6 +64,17 @@ export async function loadHomepage(): Promise<ShopHomepage> {
   } catch (err) {
     console.error("The homepage choices didn't load", err);
     return { headline: null, hidden: [], banner: [], featured: [] };
+  }
+}
+
+/** The wallets customers can pay with. Empty when they didn't load, and then they pay on delivery. */
+export async function loadWallets(): Promise<ShopWallet[]> {
+  await connection();
+  try {
+    return await apiClient.get<ShopWallet[]>("/api/shop/wallets");
+  } catch (err) {
+    console.error("The wallets didn't load", err);
+    return [];
   }
 }
 

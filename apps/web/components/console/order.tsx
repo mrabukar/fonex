@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
-import { nextStage, previousStage, type AdminOrder } from "@fonex/shared";
+import { dueCents, nextStage, previousStage, type AdminOrder } from "@fonex/shared";
 import { toast } from "sonner";
 import { Icon } from "@/components/fx/icon";
 import { StageMark } from "@/components/fx/orbit";
@@ -27,22 +27,32 @@ import { CancelOrder } from "./cancel-order";
 import { Invoice } from "./invoice";
 import { LeaveGuard } from "./leave-guard";
 import { messageOf } from "./message-of";
+import { PaymentBox, paymentFirst, PaymentStep } from "./order-payment";
 
 function guide(order: AdminOrder) {
   const collect = order.deliveryType === "collect";
+  const paid = order.payState === "paid";
+  const part = order.payState === "part" ? ` ${total(dueCents(order) / 100)} is still to pay.` : "";
   return {
     to_confirm: {
       title: `Call ${order.customerName.split(/\s+/)[0]} to confirm`,
-      text: collect
-        ? "Check the items, and agree when they can pick it up."
-        : "Check the items, the district and the landmark.",
+      text: `${paid ? "It’s paid. " : ""}${
+        collect
+          ? "Check the items, and agree when they can pick it up."
+          : "Check the items, the district and the landmark."
+      }${part}`,
     },
     ready: collect
-      ? { title: "Waiting for pickup", text: "Take the payment, then hand it over." }
+      ? {
+          title: "Waiting for pickup",
+          text: paid ? "It’s paid. Hand it over." : `Take the payment, then hand it over.${part}`,
+        }
       : { title: "Pack it for the driver", text: "Mark it once the driver has it." },
     with_driver: {
       title: "Out for delivery",
-      text: "Mark it when it has arrived and the customer has paid.",
+      text: paid
+        ? "It’s paid. Mark it when it has arrived."
+        : `Mark it when it has arrived and the customer has paid.${part}`,
     },
     delivered: { title: "All done", text: "The customer has the order and has paid." },
     cancelled: {
@@ -157,6 +167,9 @@ export function OrderPage({ number }: { number: string }) {
   const move = (what: string, to: AdminOrder["stage"]) =>
     void save(what, () => apiClient.post(`${path}/move`, { from: order.stage, to }));
 
+  const pay = (action: string, body?: object) =>
+    save(action, () => apiClient.post(`${path}/payment/${action}`, body));
+
   return (
     <>
       {back}
@@ -186,67 +199,71 @@ export function OrderPage({ number }: { number: string }) {
         </p>
       )}
 
-      <div className="next no-print">
-        <StageMark stage={stageMarks[order.stage]} large />
-        <div>
-          <h2 className="h2">{title}</h2>
-          <p style={{ color: "#C9CDEB", margin: "8px 0 18px", maxWidth: 560 }}>{text}</p>
-          <div className="row wr">
-            {calling && (
-              <>
-                <a href={`tel:${order.customerPhone}`} className="btn amb">
-                  <Icon name="call" size={18} />
-                  {phoneText(order.customerPhone)}
-                </a>
-                <a href={chat} target="_blank" rel="noopener noreferrer" className="btn inv">
+      {paymentFirst(order) ? (
+        <PaymentStep order={order} now={now} saving={saving} send={pay} />
+      ) : (
+        <div className="next no-print">
+          <StageMark stage={stageMarks[order.stage]} large />
+          <div>
+            <h2 className="h2">{title}</h2>
+            <p style={{ color: "#C9CDEB", margin: "8px 0 18px", maxWidth: 560 }}>{text}</p>
+            <div className="row wr">
+              {calling && (
+                <>
+                  <a href={`tel:${order.customerPhone}`} className="btn amb">
+                    <Icon name="call" size={18} />
+                    {phoneText(order.customerPhone)}
+                  </a>
+                  <a href={chat} target="_blank" rel="noopener noreferrer" className="btn inv">
+                    <Icon name="chat" size={18} />
+                    WhatsApp
+                  </a>
+                </>
+              )}
+              {next && (
+                <button
+                  type="button"
+                  className={calling ? "btn inv" : "btn amb"}
+                  aria-disabled={Boolean(saving)}
+                  onClick={() => move("next", next)}
+                >
+                  {saving === "next" ? "Saving…" : stepText(order)}
+                </button>
+              )}
+              {calling && (
+                <button
+                  type="button"
+                  className="btn inv"
+                  aria-disabled={Boolean(saving)}
+                  onClick={() => void save("call", () => apiClient.post(`${path}/no-answer`))}
+                >
+                  {saving === "call"
+                    ? "Saving…"
+                    : order.missedCalls
+                      ? `No answer, tried ${plural(order.missedCalls, "time")}`
+                      : "No answer"}
+                </button>
+              )}
+              {tracking && (
+                <a href={tracking} target="_blank" rel="noopener noreferrer" className="btn inv">
                   <Icon name="chat" size={18} />
-                  WhatsApp
+                  Send tracking link
                 </a>
-              </>
-            )}
-            {next && (
-              <button
-                type="button"
-                className={calling ? "btn inv" : "btn amb"}
-                aria-disabled={Boolean(saving)}
-                onClick={() => move("next", next)}
-              >
-                {saving === "next" ? "Saving…" : stepText(order)}
-              </button>
-            )}
-            {calling && (
-              <button
-                type="button"
-                className="btn inv"
-                aria-disabled={Boolean(saving)}
-                onClick={() => void save("call", () => apiClient.post(`${path}/no-answer`))}
-              >
-                {saving === "call"
-                  ? "Saving…"
-                  : order.missedCalls
-                    ? `No answer, tried ${plural(order.missedCalls, "time")}`
-                    : "No answer"}
-              </button>
-            )}
-            {tracking && (
-              <a href={tracking} target="_blank" rel="noopener noreferrer" className="btn inv">
-                <Icon name="chat" size={18} />
-                Send tracking link
-              </a>
-            )}
-            {previous && (
-              <button
-                type="button"
-                className="btn inv"
-                aria-disabled={Boolean(saving)}
-                onClick={() => move("back", previous)}
-              >
-                {saving === "back" ? "Saving…" : "Go back a step"}
-              </button>
-            )}
+              )}
+              {previous && (
+                <button
+                  type="button"
+                  className="btn inv"
+                  aria-disabled={Boolean(saving)}
+                  onClick={() => move("back", previous)}
+                >
+                  {saving === "back" ? "Saving…" : "Go back a step"}
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="acol">
         <div>
@@ -376,14 +393,7 @@ export function OrderPage({ number }: { number: string }) {
               </p>
             )}
           </section>
-          <section className="abox">
-            <div className="row between">
-              <h2 className="h3">Payment</h2>
-              <span className={order.paidAt ? "tag g" : "tag w"}>
-                {order.paidAt ? "Paid" : "Not paid"}
-              </span>
-            </div>
-          </section>
+          <PaymentBox order={order} saving={Boolean(saving)} send={pay} />
           <section className="abox no-print">
             <h2 className="h3" style={{ marginBottom: 14 }}>
               History
@@ -391,7 +401,7 @@ export function OrderPage({ number }: { number: string }) {
             <ol className="stack" style={{ gap: 12 }}>
               {order.events.map((e) => (
                 <li key={e.id}>
-                  {eventText(e, order.deliveryType)}
+                  {eventText(e, order)}
                   <p className="sm mut">
                     {e.userName}, {dateTime(String(e.createdAt))}
                   </p>
@@ -411,9 +421,9 @@ export function OrderPage({ number }: { number: string }) {
           order={order}
           saving={saving === "cancel"}
           onClose={() => setCancelling(false)}
-          onCancel={async (reason) => {
+          onCancel={async (cancel) => {
             await save("cancel", () =>
-              apiClient.post(`${path}/cancel`, { from: order.stage, reason }),
+              apiClient.post(`${path}/cancel`, { from: order.stage, ...cancel }),
             );
             setCancelling(false);
           }}

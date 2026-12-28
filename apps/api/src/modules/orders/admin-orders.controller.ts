@@ -10,18 +10,24 @@ import {
 } from '@nestjs/common';
 import { Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { AdminOrdersService } from './admin-orders.service';
+import { OrderPaymentsService } from './order-payments.service';
 import {
   OrderCancelDto,
   OrderListDto,
   OrderMoveDto,
   OrderNoteDto,
+  PayReceivedDto,
+  PayRefundDto,
 } from './orders.dto';
 
 /** Orders are cancelled rather than deleted, so there is no delete here. */
 @Controller('admin/orders')
 @Roles(['admin'])
 export class AdminOrdersController {
-  constructor(private readonly orders: AdminOrdersService) {}
+  constructor(
+    private readonly orders: AdminOrdersService,
+    private readonly payments: OrderPaymentsService,
+  ) {}
 
   @Get()
   findPage(@Query() query: OrderListDto) {
@@ -69,5 +75,47 @@ export class AdminOrdersController {
   @Patch(':number/note')
   setNote(@Param('number') number: string, @Body() body: OrderNoteDto) {
     return this.orders.setNote(number, body.note);
+  }
+
+  /** The money is in the shop's account. */
+  @Post(':number/payment/received')
+  @HttpCode(200)
+  received(
+    @Param('number') number: string,
+    @Body() body: PayReceivedDto,
+    @Session() { user }: UserSession,
+  ) {
+    return this.payments.received(number, body, user);
+  }
+
+  @Post(':number/payment/not-found')
+  @HttpCode(200)
+  notFound(@Param('number') number: string, @Session() { user }: UserSession) {
+    return this.payments.notFound(number, user);
+  }
+
+  @Post(':number/payment/undo')
+  @HttpCode(200)
+  undo(@Param('number') number: string, @Session() { user }: UserSession) {
+    return this.payments.undo(number, user);
+  }
+
+  @Post(':number/payment/on-delivery')
+  @HttpCode(200)
+  payOnDelivery(
+    @Param('number') number: string,
+    @Session() { user }: UserSession,
+  ) {
+    return this.payments.payOnDelivery(number, user);
+  }
+
+  @Post(':number/payment/refunded')
+  @HttpCode(200)
+  refunded(
+    @Param('number') number: string,
+    @Body() body: PayRefundDto,
+    @Session() { user }: UserSession,
+  ) {
+    return this.payments.refunded(number, body.reference, user);
   }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { AdminOrder, AdminOrderRow } from "@fonex/shared";
+import { dueCents, methodName, payHolds, type AdminOrder, type AdminOrderRow } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { arcs } from "@/components/fx/orbit";
 import { Overlay } from "@/components/fx/overlay";
@@ -86,6 +86,7 @@ export function Invoice({
 function Paper({ order, name }: { order: AdminOrder; name: string }) {
   const collect = order.deliveryType === "collect";
   const cancelled = order.stage === "cancelled";
+  const part = order.payState === "part" && !order.paidAt;
   return (
     <article className="invoice">
       <header>
@@ -186,7 +187,11 @@ function Paper({ order, name }: { order: AdminOrder; name: string }) {
             on={cancelled ? "" : date(String(order.paidAt))}
           />
         ) : (
-          <p className="mut">{collect ? "Pay at pickup." : "Pay on delivery."}</p>
+          <p className="mut">{payHolds(order)
+              ? `Pay with ${methodName(order.payMethod)}.`
+              : collect
+                ? "Pay at pickup."
+                : "Pay on delivery."}</p>
         )}
         <dl>
           <div>
@@ -197,9 +202,15 @@ function Paper({ order, name }: { order: AdminOrder; name: string }) {
             <dt>{collect ? "Pickup" : "Delivery"}</dt>
             <dd>{order.deliveryCents ? money(order.deliveryCents) : "Free"}</dd>
           </div>
+          {part && (
+            <div>
+              <dt>Paid with {methodName(order.payMethod)}</dt>
+              <dd>-{money(order.paidCents)}</dd>
+            </div>
+          )}
           <div className="due">
             <dt>{order.paidAt ? "Total paid" : cancelled ? "Total" : "Total to pay"}</dt>
-            <dd className="disp">{money(order.totalCents)}</dd>
+            <dd className="disp">{money(part && !cancelled ? dueCents(order) : order.totalCents)}</dd>
           </div>
         </dl>
       </div>

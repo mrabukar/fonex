@@ -1,8 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { AdminBranch } from "@fonex/shared";
-import { Icon } from "@/components/fx/icon";
+import {
+  methodName,
+  paymentMethodValues,
+  type AdminBranch,
+  type OrderPayFilter,
+} from "@fonex/shared";
+import { Icon, type IconName } from "@/components/fx/icon";
 import { useDismiss } from "@/components/fx/use-dismiss";
 
 const ways = [
@@ -18,11 +23,15 @@ const ways = [
 export function OrderFilter({
   place,
   branches,
+  pay,
   onChange,
+  onPay,
 }: {
   place: string;
   branches: AdminBranch[];
+  pay: OrderPayFilter | "";
   onChange: (place: string) => void;
+  onPay: (pay: OrderPayFilter | "") => void;
 }) {
   const way = place && place !== "deliver" ? "collect" : place;
   return (
@@ -42,44 +51,58 @@ export function OrderFilter({
         ))}
       </div>
       {way === "collect" && branches.length > 0 && (
-        <BranchMenu place={place} branches={branches} onChange={onChange} />
+        <FilterMenu
+          label="Branch"
+          icon="pin"
+          value={place}
+          first={{ value: "collect", name: "All branches" }}
+          choices={branches.map((b) => ({ value: b.id, name: b.name, more: b.city }))}
+          onChange={onChange}
+        />
       )}
+      <FilterMenu
+        label="Payment"
+        icon="card"
+        value={pay}
+        first={{ value: "", name: "All payments" }}
+        choices={payChoices}
+        onChange={onPay}
+      />
     </div>
   );
 }
 
-function BranchMenu({
-  place,
-  branches,
+const payChoices: Choice<OrderPayFilter | "">[] = [
+  { value: "checking", name: "To check" },
+  { value: "refund_due", name: "Refund to send" },
+  ...paymentMethodValues.map((value) => ({
+    value,
+    name: value === "on_delivery" ? "Pay on delivery or pickup" : methodName(value),
+  })),
+];
+
+type Choice<T extends string> = { value: T; name: string; more?: string };
+
+function FilterMenu<T extends string>({
+  label,
+  icon,
+  value,
+  first,
+  choices,
   onChange,
 }: {
-  place: string;
-  branches: AdminBranch[];
-  onChange: (place: string) => void;
+  label: string;
+  icon: IconName;
+  value: T;
+  /** Shows everything. */
+  first: Choice<T>;
+  choices: Choice<T>[];
+  onChange: (value: T) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   const button = useRef<HTMLButtonElement>(null);
-  const chosen = branches.find((b) => b.id === place);
-
-  const choice = (value: string, name: string, city?: string) => (
-    <button
-      key={value}
-      type="button"
-      aria-pressed={value === place}
-      onClick={() => {
-        setOpen(false);
-        button.current?.focus();
-        if (value !== place) onChange(value);
-      }}
-    >
-      <span>
-        {name}
-        {city && <span className="sm mut">{city}</span>}
-      </span>
-      {value === place && <Icon name="check" size={18} />}
-    </button>
-  );
+  const chosen = choices.find((c) => c.value === value);
 
   return (
     <div className="branch-menu" ref={ref}>
@@ -90,15 +113,31 @@ function BranchMenu({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <Icon name="pin" size={18} />
-        <span className="sr">Branch: </span>
-        <span>{chosen?.name ?? "All branches"}</span>
+        <Icon name={icon} size={18} />
+        <span className="sr">{label}: </span>
+        <span>{(chosen ?? first).name}</span>
         <Icon name="down" size={16} />
       </button>
       {open && (
-        <div className="pop" role="group" aria-label="Branch">
-          {choice("collect", "All branches")}
-          {branches.map((b) => choice(b.id, b.name, b.city))}
+        <div className="pop" role="group" aria-label={label}>
+          {[first, ...choices].map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              aria-pressed={c.value === value}
+              onClick={() => {
+                setOpen(false);
+                button.current?.focus();
+                if (c.value !== value) onChange(c.value);
+              }}
+            >
+              <span>
+                {c.name}
+                {c.more && <span className="sm mut">{c.more}</span>}
+              </span>
+              {c.value === value && <Icon name="check" size={18} />}
+            </button>
+          ))}
         </div>
       )}
     </div>
