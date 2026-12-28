@@ -1,57 +1,21 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { AllowAnonymous, Roles } from '@thallesp/nestjs-better-auth';
+import { Controller, Get, Param, Query } from '@nestjs/common';
+import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
+import { NewsListQueryDto } from './news.dto';
 import { NewsService } from './news.service';
-import {
-  ImageUploadRequestDto,
-  NewsAdminListQueryDto,
-  NewsDto,
-  NewsListQueryDto,
-  UpdateNewsDto,
-} from './news.dto';
 
+/** For visitors. Only published articles. */
 @Controller('news')
+@AllowAnonymous()
 export class NewsController {
-  constructor(private readonly newsService: NewsService) {}
+  constructor(private readonly news: NewsService) {}
 
   @Get()
-  @AllowAnonymous()
   findPublished(@Query() query: NewsListQueryDto) {
-    return this.newsService.findPublished(query);
-  }
-
-  @Get('admin')
-  @Roles(['admin'])
-  findAllForAdmin(@Query() query: NewsAdminListQueryDto) {
-    return this.newsService.findAllForAdmin(query);
+    return this.news.findPublished(query);
   }
 
   @Get(':slug')
-  @AllowAnonymous()
-  findOneBySlug(@Param('slug') slug: string) {
-    return this.newsService.findPublishedBySlug(slug);
-  }
-
-  @Post()
-  @Roles(['admin'])
-  create(@Body() body: NewsDto) {
-    return this.newsService.create(body);
-  }
-
-  @Patch(':id')
-  @Roles(['admin'])
-  update(@Param('id') id: string, @Body() body: UpdateNewsDto) {
-    return this.newsService.update(id, body);
-  }
-
-  @Post(':id/image-upload-url')
-  @Roles(['admin'])
-  createImageUploadUrl(@Param('id') id: string, @Body() body: ImageUploadRequestDto) {
-    return this.newsService.createImageUploadUrl(id, body.contentType);
-  }
-
-  @Delete(':id')
-  @Roles(['admin'])
-  remove(@Param('id') id: string) {
-    return this.newsService.remove(id);
+  findOne(@Param('slug') slug: string) {
+    return this.news.findPublishedBySlug(slug);
   }
 }

@@ -1,10 +1,8 @@
 import { createStore } from "./create-store";
 import { sampleCategories, sampleProducts } from "./catalogue";
-import { sampleArticles } from "./content";
 import { sampleEnquiries } from "./enquiries";
 import { sampleOrders, sampleShopper } from "./orders";
 import type {
-  Article,
   CartLine,
   Category,
   Enquiry,
@@ -19,7 +17,6 @@ const products = createStore<Product[]>("products", sampleProducts);
 const categories = createStore<Category[]>("categories", sampleCategories);
 const orders = createStore<Order[]>("orders", sampleOrders);
 const enquiries = createStore<Enquiry[]>("enquiries", sampleEnquiries);
-const articles = createStore<Article[]>("articles", sampleArticles);
 const cart = createStore<CartLine[]>("cart", []);
 const wishlist = createStore<string[]>("wishlist", []);
 // Empty on purpose: no invented reviews.
@@ -30,7 +27,6 @@ export const useProducts = products.use;
 export const useCategories = categories.use;
 export const useOrders = orders.use;
 export const useEnquiries = enquiries.use;
-export const useArticles = articles.use;
 export const useCart = cart.use;
 export const useWishlist = wishlist.use;
 export const useReviews = reviews.use;
@@ -57,21 +53,6 @@ export function lowestPrice(product: Product): number | null {
 /** Shoppers can add it to the cart: it has a price and it isn't sold out. */
 export function canBuy(product: Product) {
   return lowestPrice(product) !== null && product.stock !== "out_of_stock";
-}
-
-export function slugify(text: string) {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
-/** Adds -2, -3 and so on until nothing else uses the slug. */
-export function freeSlug(text: string, taken: string[]) {
-  const base = slugify(text) || "item";
-  let slug = base;
-  for (let n = 2; taken.includes(slug); n++) slug = `${base}-${n}`;
-  return slug;
 }
 
 /* Reviews */
@@ -199,19 +180,7 @@ export function orderTitle(order: Order) {
   return first.quantity > 1 ? `${first.name}, ${first.quantity} units` : first.name;
 }
 
-/* News and shopper */
-
-export function saveArticle(article: Article) {
-  articles.set((all) =>
-    all.some((a) => a.id === article.id)
-      ? all.map((a) => (a.id === article.id ? article : a))
-      : [article, ...all],
-  );
-}
-
-export function deleteArticle(id: string) {
-  articles.set((all) => all.filter((a) => a.id !== id));
-}
+/* Shopper */
 
 export function updateShopper(change: Partial<Shopper>) {
   shopper.set((s) => ({ ...s, ...change }));

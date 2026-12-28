@@ -3181,6 +3181,17 @@
   padding: 26px 0 26px 36px;
   min-width: 0;
 }
+/* Saving stays in reach below a long article, where the buttons fit on one line. */
+@media (min-width: 1150px) {
+  .inbox-scroll .article-bar {
+    position: sticky;
+    bottom: -26px;
+    z-index: 2;
+    padding-block: 14px;
+    background: #fff;
+    border-top: 1px solid var(--line);
+  }
+}
 /* On a phone the page itself scrolls, one thing at a time. */
 @media (min-width: 640px) {
   .inbox.inbox-scroll {

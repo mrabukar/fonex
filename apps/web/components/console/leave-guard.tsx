@@ -31,22 +31,21 @@ export function LeaveGuard({ active }: { active: boolean }) {
   }, [active]);
 
   if (!target) return null;
+  return <LeaveDialog onStay={() => setTarget("")} onLeave={() => router.push(target)} />;
+}
+
+export function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
   return (
-    <Overlay label="Unsaved changes" className="dlg" onClose={() => setTarget("")}>
+    <Overlay label="Unsaved changes" className="dlg" onClose={onStay}>
       <h2 className="h2">Leave without saving?</h2>
       <p className="mut" style={{ margin: "12px 0 22px" }}>
         Your changes will be lost.
       </p>
       <div className="row wr">
-        <button type="button" className="btn pri" onClick={() => setTarget("")}>
+        <button type="button" className="btn pri" onClick={onStay}>
           Keep editing
         </button>
-        <button
-          type="button"
-          className="btn sec2"
-          style={{ color: "#B3261E" }}
-          onClick={() => router.push(target)}
-        >
+        <button type="button" className="btn sec2" style={{ color: "#B3261E" }} onClick={onLeave}>
           Leave
         </button>
       </div>

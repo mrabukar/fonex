@@ -1,39 +1,3 @@
-import type { Article } from "./types";
-
-// Sample articles, to show the layout.
-export const sampleArticles: Article[] = [
-  {
-    id: "n2",
-    slug: "sample-draft-article",
-    title: "Sample draft article",
-    summary: "A draft only the team can see.",
-    body: "<p>Write the article here.</p>",
-    image: null,
-    published: false,
-    publishedAt: null,
-  },
-  {
-    id: "n1",
-    slug: "clip-on-earbuds-in-the-shop",
-    title: "Clip-on earbuds are in the shop",
-    summary: "The T CLIP-210 comes in rose gold, graphite, lilac and beige.",
-    body: "<p>The T CLIP-210 clips onto the ear and leaves it open, so you still hear what is around you. It uses Bluetooth 6.0.</p><h2>Four colours</h2><p>Choose rose gold, graphite, lilac or beige.</p><p>This is a sample article, to show how news looks.</p>",
-    image: "/shop/clip-lilac.webp",
-    published: true,
-    publishedAt: "2026-12-20T09:00:00Z",
-  },
-  {
-    id: "n0",
-    slug: "solar-fans-with-the-panel-included",
-    title: "Solar fans, with the panel included",
-    summary: "The desk fan and the stand fan both come with a solar panel in the box.",
-    body: "<p>Both Fonex solar fans charge from the sun and run without the mains. The panel is in the box.</p><p>This is a sample article, to show how news looks.</p>",
-    image: "/shop/deskfan.webp",
-    published: true,
-    publishedAt: "2026-12-12T09:00:00Z",
-  },
-];
-
 export const faqs = [
   {
     q: "Are your products genuine?",

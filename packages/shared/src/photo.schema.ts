@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { imageContentTypeValues } from "./product.schema";
 
-export const photoFolderValues = ["products", "categories", "branches"] as const;
+export const photoFolderValues = ["products", "categories", "branches", "news"] as const;
 
 export const photoUploadSchema = z.object({
   folder: z.enum(photoFolderValues),

@@ -146,17 +146,6 @@ export type Enquiry = {
   answered: boolean;
 };
 
-export type Article = {
-  id: string;
-  slug: string;
-  title: string;
-  summary: string;
-  body: string;
-  image: string | null;
-  published: boolean;
-  publishedAt: string | null;
-};
-
 export type Address = {
   id: string;
   label: string;

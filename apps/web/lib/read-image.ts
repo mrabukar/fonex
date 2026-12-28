@@ -16,11 +16,3 @@ export async function openImage(file: Blob, longestSide: number): Promise<HTMLCa
   bitmap.close();
   return canvas;
 }
-
-/**
- * Turns a chosen photo into a small WebP data URL, so it can be kept in the browser.
- * Only for the screens that still use sample data.
- */
-export async function readImage(file: File, longestSide = 900): Promise<string> {
-  return (await openImage(file, longestSide)).toDataURL("image/webp", 0.82);
-}

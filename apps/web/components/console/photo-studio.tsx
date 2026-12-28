@@ -19,6 +19,7 @@ export function PhotoStudio({
   photos,
   tile,
   scene = false,
+  shape = SCENE,
   onUse,
   onClose,
 }: {
@@ -26,6 +27,8 @@ export function PhotoStudio({
   tile: string | null;
   /** For a place instead of a product: a wide photo that keeps its background. */
   scene?: boolean;
+  /** Width divided by height, for a photo of a place. */
+  shape?: number;
   onUse: (photo: Blob) => void;
   onClose: () => void;
 }) {
@@ -42,6 +45,7 @@ export function PhotoStudio({
           file={photos[at]}
           tile={tile ?? "#F4F6FB"}
           scene={scene}
+          shape={shape}
           onUse={(photo) => {
             onUse(photo);
             next();
@@ -65,6 +69,7 @@ function Photo({
   file,
   tile,
   scene,
+  shape,
   onUse,
   onSkip,
   skipLabel,
@@ -72,6 +77,7 @@ function Photo({
   file: Blob;
   tile: string;
   scene: boolean;
+  shape: number;
   onUse: (photo: Blob) => void;
   onSkip: () => void;
   skipLabel: string;
@@ -85,7 +91,7 @@ function Photo({
   const [zoom, setZoom] = useState(1);
   const [area, setArea] = useState<Area | null>(null);
   const [saving, setSaving] = useState(false);
-  const aspect = scene ? SCENE : 1;
+  const aspect = scene ? shape : 1;
   const skip = useRef(onSkip);
 
   useEffect(() => {
@@ -153,7 +159,10 @@ function Photo({
   const kind = opened?.background.kind;
   return (
     <>
-      <div className={scene ? "stage scene" : "stage"} style={{ background: tile }}>
+      <div
+        className={scene ? "stage scene" : "stage"}
+        style={{ background: tile, ...(scene && { aspectRatio: aspect }) }}
+      >
         {view ? (
           <Cropper
             image={view.url}
