@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -12,6 +13,7 @@ import type {
   TrackedOrder,
   TrackInput,
 } from '@fonex/shared';
+import { EmailService } from '../../email/email.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { productInclude, toShopProduct } from '../catalogue/catalogue.mapper';
 import { newOrderNumber } from './order-number';
@@ -84,7 +86,12 @@ const trackedSelect = {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(OrdersService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly email: EmailService,
+  ) {}
 
   /** Prices and fees come from the database. The browser only says what it showed. */
   async place(input: OrderInput): Promise<PlacedOrder> {
@@ -109,7 +116,7 @@ export class OrdersService {
     for (let attempt = 1; ; attempt++) {
       try {
         // The order and its items are saved together, or not at all.
-        return await this.prisma.order.create({
+        const order = await this.prisma.order.create({
           data: {
             number: newOrderNumber(),
             clientKey,
@@ -123,6 +130,9 @@ export class OrdersService {
           },
           select: placedOrderSelect,
         });
+        // Not awaited, so a slow mail server never keeps the customer waiting.
+        void this.tellTeam(order, input);
+        return order;
       } catch (error) {
         if (isCode(error, 'P2003'))
           throw stop({
@@ -136,6 +146,23 @@ export class OrdersService {
         if (same) return same;
         if (attempt === ATTEMPTS) throw error;
       }
+    }
+  }
+
+  /** The order is already saved, so an email that fails is only logged. */
+  private async tellTeam(order: PlacedOrder, { email, delivery }: OrderInput) {
+    const toDeliver = delivery.type === 'deliver' ? delivery : null;
+    try {
+      await this.email.sendNewOrder({
+        ...order,
+        customerEmail: email ?? null,
+        landmark: toDeliver?.landmark ?? null,
+        note: toDeliver?.note ?? null,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `The team email for order ${order.number} was not sent: ${error}`,
+      );
     }
   }
 

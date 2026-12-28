@@ -5,6 +5,7 @@ import type {
   OrderProblem,
   PlacedOrder,
 } from '@fonex/shared';
+import { EmailService } from '../src/email/email.service';
 import { PhotosService } from '../src/modules/catalogue/photos.service';
 import { R2Service } from '../src/r2/r2.service';
 import { photo, startTestApp, type TestApp } from './test-app';
@@ -193,6 +194,46 @@ describe('placing an order', () => {
     expect((await placed(body)).number).toBe(orders[0].number);
     expect(await t.prisma.order.count()).toBe(1);
     expect(await t.prisma.orderItem.count()).toBe(1);
+  });
+
+  describe('the email to the team', () => {
+    let sendNewOrder: jest.SpiedFunction<EmailService['sendNewOrder']>;
+    // Every test ends by restoring all mocks, so each one needs its own.
+    beforeEach(() => {
+      sendNewOrder = jest
+        .spyOn(EmailService.prototype, 'sendNewOrder')
+        .mockResolvedValue();
+    });
+
+    it('goes out once for each order, with what the team needs', async () => {
+      const body = order({ email: 'ahmed@example.com' });
+      const { number } = await placed(body);
+      await placed(body);
+      expect(sendNewOrder).toHaveBeenCalledTimes(1);
+      expect(sendNewOrder).toHaveBeenCalledWith(
+        expect.objectContaining({
+          number,
+          customerEmail: 'ahmed@example.com',
+          landmark: 'Near the mosque',
+          district: 'Test district',
+          totalCents: 24100,
+        }),
+      );
+    });
+
+    it('never stops or delays the order', async () => {
+      sendNewOrder.mockRejectedValueOnce(new Error('mail server is down'));
+      await placed(order());
+      sendNewOrder.mockReturnValueOnce(new Promise(() => {}));
+      await placed(collect());
+      expect(sendNewOrder).toHaveBeenCalledTimes(2);
+      expect(await t.prisma.order.count()).toBe(2);
+    });
+
+    it('is not sent for an order that was refused', async () => {
+      await refused(order({ totalCents: 1 }));
+      expect(sendNewOrder).not.toHaveBeenCalled();
+    });
   });
 
   it('stops when the total is not what the customer saw', async () => {

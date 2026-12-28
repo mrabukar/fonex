@@ -38,6 +38,7 @@ module.exports = async () => {
       SMTP_USER: 'test@example.com',
       SMTP_PASS: 'test',
       CONTACT_NOTIFICATION_EMAIL: 'test@example.com',
+      ORDER_NOTIFICATION_EMAIL: 'orders@example.com',
     });
     for (let tries = 0; ; tries++) {
       try {

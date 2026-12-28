@@ -4,7 +4,7 @@ export type ContactNotification = ContactInput & { id: string; productName?: str
 
 const FONT = "Helvetica, Arial, sans-serif";
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
