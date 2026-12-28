@@ -32,6 +32,7 @@ import {
   stageMarks,
   stageText,
   stepText,
+  wayText,
 } from "@/lib/orders";
 import { useListView } from "@/lib/use-list-view";
 import { useNow } from "@/lib/use-now";
@@ -39,6 +40,7 @@ import { usePoll } from "@/lib/use-poll";
 import { CancelOrder } from "./cancel-order";
 import { Invoice } from "./invoice";
 import { messageOf } from "./message-of";
+import { OrderFilter } from "./order-filter";
 import { Pager } from "./pager";
 import { SearchBox } from "./search-box";
 import { Tabs } from "./tabs";
@@ -60,8 +62,11 @@ export function Orders() {
   const view = useListView();
   const now = useNow();
   const asked = view.params.get("stage") as OrderStage;
-  const stage = orderStageValues.includes(asked) ? asked : undefined;
   const place = view.params.get("place") ?? "";
+  const pickup = place !== "" && place !== "deliver";
+  // An order for pickup never goes to the driver.
+  const stage =
+    orderStageValues.includes(asked) && !(pickup && asked === "with_driver") ? asked : undefined;
   // The address follows the typing after a short pause, so each letter isn't a request.
   const q = view.params.get("q") ?? "";
   const { page, size } = view;
@@ -148,13 +153,24 @@ export function Orders() {
     try {
       const orders = await fetchAllPages<AdminOrderRow>(ORDERS, { stage, place, q });
       downloadCsv("fonex-orders", [
-        ["Order", "Placed", "Stage", "Customer", "Phone", "Where", "Items", "Total"],
+        [
+          "Order",
+          "Placed",
+          "Stage",
+          "Customer",
+          "Phone",
+          "Delivery or pickup",
+          "Place",
+          "Items",
+          "Total",
+        ],
         ...orders.map((o) => [
           o.number,
           dateTime(String(o.createdAt)),
           stageText(o),
           o.customerName,
           phoneText(o.customerPhone),
+          wayText(o),
           placeText(o),
           o.items
             .map((i) => `${i.quantity} x ${[i.name, i.colour, i.size].filter(Boolean).join(", ")}`)
@@ -182,20 +198,6 @@ export function Orders() {
             onChange={view.setQ}
             minWidth={270}
           />
-          <select
-            className="in"
-            aria-label="Delivery or branch"
-            value={place}
-            onChange={(e) => view.set({ place: e.target.value })}
-          >
-            <option value="">Delivery and branches</option>
-            <option value="deliver">Delivery only</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                Collect: {b.name}
-              </option>
-            ))}
-          </select>
           <button
             type="button"
             className="btn sec2 no-m"
@@ -207,6 +209,19 @@ export function Orders() {
           </button>
         </div>
       </div>
+
+      <OrderFilter
+        place={place}
+        branches={branches}
+        onChange={(next) =>
+          // Pickup has no driver tab, so it can't stay selected.
+          view.set(
+            next !== "deliver" && next && stage === "with_driver"
+              ? { place: next, stage: "" }
+              : { place: next },
+          )
+        }
+      />
 
       {failed && (
         <div className="row wr" role="alert" style={{ marginBottom: 20 }}>
@@ -229,16 +244,18 @@ export function Orders() {
             label="Order stage"
             value={stage ?? "all"}
             onChange={(value) => view.set({ stage: value === "all" ? "" : value })}
-            tabs={(Object.keys(tabs) as (OrderStage | "all")[]).map((value) => ({
-              value,
-              label: tabs[value],
-              count: value === "all" ? total : list.counts[value],
-            }))}
+            tabs={(Object.keys(tabs) as (OrderStage | "all")[])
+              .filter((value) => !(pickup && value === "with_driver"))
+              .map((value) => ({
+                value,
+                label: tabs[value],
+                count: value === "all" ? total : list.counts[value],
+              }))}
           />
           {list.data.length > 0 && (
             <div className="ar oc hdr">
               <span>Customer</span>
-              <span className="cu">Where</span>
+              <span className="cu">Delivery or pickup</span>
               <span>Stage</span>
               <span>Total</span>
               <span>Next step</span>
@@ -360,10 +377,18 @@ function Row({
             {o.number},{" "}
             <span className={late ? "needs" : undefined}>{agoText(o.createdAt, now)}</span>
           </p>
-          <p className="sm mut only-tm">{placeText(o)}</p>
+          <p className="sm mut only-tm">
+            {wayText(o)}, {placeText(o)}
+          </p>
         </div>
       </div>
-      <div className="cu">{placeText(o)}</div>
+      <div className="cu way">
+        <Icon name={o.deliveryType === "collect" ? "store" : "truck"} size={20} />
+        <div style={{ minWidth: 0 }}>
+          <b>{wayText(o)}</b>
+          <p className="sm mut">{placeText(o)}</p>
+        </div>
+      </div>
       <div className="stg">
         <span className="stage3">
           <StageMark stage={stageMarks[o.stage]} />

@@ -124,7 +124,7 @@ function Paper({ order, name }: { order: AdminOrder; name: string }) {
             <Icon name={collect ? "store" : "truck"} size={18} />
           </span>
           <div>
-            <h3>{collect ? "Collect from" : "Deliver to"}</h3>
+            <h3>{collect ? "Pick up from" : "Deliver to"}</h3>
             <p className="who">
               {collect ? order.branchName : `${order.district}, ${order.region}`}
             </p>
@@ -186,7 +186,7 @@ function Paper({ order, name }: { order: AdminOrder; name: string }) {
             on={cancelled ? "" : date(String(order.paidAt))}
           />
         ) : (
-          <p className="mut">{collect ? "Pay when you collect." : "Pay on delivery."}</p>
+          <p className="mut">{collect ? "Pay at pickup." : "Pay on delivery."}</p>
         )}
         <dl>
           <div>
@@ -194,7 +194,7 @@ function Paper({ order, name }: { order: AdminOrder; name: string }) {
             <dd>{money(order.subtotalCents)}</dd>
           </div>
           <div>
-            <dt>{collect ? "Collection" : "Delivery"}</dt>
+            <dt>{collect ? "Pickup" : "Delivery"}</dt>
             <dd>{order.deliveryCents ? money(order.deliveryCents) : "Free"}</dd>
           </div>
           <div className="due">

@@ -19,9 +19,9 @@ export function stageText({ stage, deliveryType }: Going) {
   const collect = deliveryType === "collect";
   return {
     to_confirm: "To confirm",
-    ready: collect ? "Ready to collect" : "Getting ready",
+    ready: collect ? "Ready for pickup" : "Getting ready",
     with_driver: "With the driver",
-    delivered: collect ? "Collected" : "Delivered",
+    delivered: collect ? "Picked up" : "Delivered",
     cancelled: "Cancelled",
   }[stage];
 }
@@ -30,7 +30,7 @@ export function stageText({ stage, deliveryType }: Going) {
 export function stepText({ stage, deliveryType }: Going) {
   const steps: Partial<Record<OrderStage, string>> = {
     to_confirm: "Confirm order",
-    ready: deliveryType === "collect" ? "Collected and paid" : "Give to driver",
+    ready: deliveryType === "collect" ? "Picked up and paid" : "Give to driver",
     with_driver: "Delivered and paid",
   };
   return steps[stage];
@@ -43,17 +43,20 @@ export function eventText(
   return {
     confirmed: "Confirmed",
     with_driver: "Given to the driver",
-    delivered: deliveryType === "collect" ? "Collected and paid" : "Delivered and paid",
+    delivered: deliveryType === "collect" ? "Picked up and paid" : "Delivered and paid",
     back: "Went back a step",
     no_answer: "No answer",
     cancelled: detail ? `Cancelled: ${detail}` : "Cancelled",
   }[type];
 }
 
+/** How the customer gets the order, in the words of the checkout, and where. */
+export const wayText = ({ deliveryType }: Pick<AdminOrderRow, "deliveryType">) =>
+  deliveryType === "collect" ? "In-store pickup" : "Delivery";
 export const placeText = (order: AdminOrderRow) =>
   order.deliveryType === "collect"
-    ? `Collect: ${order.branchName}`
-    : `Deliver: ${order.district}, ${order.region}`;
+    ? (order.branchName ?? "")
+    : `${order.district}, ${order.region}`;
 
 /** An invoice until it is paid, and a receipt after that. */
 export const paperName = ({ stage }: Pick<AdminOrderRow, "stage">) =>

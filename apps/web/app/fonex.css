@@ -2646,6 +2646,67 @@
   width: auto;
   min-height: 44px;
 }
+.order-way {
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.fx .order-way .seg2 button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+}
+.fx .order-way .seg2 button:not(.on):hover {
+  color: var(--ink);
+}
+.order-way .seg2 .on svg {
+  color: var(--navy);
+}
+.branch-menu {
+  position: relative;
+}
+.fx .branch-menu > .btn {
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.fx .branch-menu > .btn.on {
+  border-color: var(--navy);
+  background: var(--mist);
+}
+.branch-menu .pop {
+  left: 0;
+  right: auto;
+  top: 50px;
+  width: 260px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.fx .branch-menu .pop button {
+  justify-content: space-between;
+  text-align: left;
+}
+.branch-menu .pop .sm {
+  margin-left: 8px;
+}
+.branch-menu .pop svg {
+  flex: none;
+  color: var(--navy);
+}
+.oc > .way {
+  display: flex;
+  gap: 12px;
+}
+.oc > .way b {
+  font-size: 15px;
+}
+.oc > .way svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-2);
+}
 .why {
   display: grid;
   gap: 4px;
@@ -3363,13 +3424,13 @@
 .dtop {
   margin-bottom: 8px;
 }
-.fx .dtop .seg2 {
+.fx .seg2 {
   display: flex;
   background: var(--mist);
   border-radius: 10px;
   padding: 3px;
 }
-.fx .dtop .seg2 button {
+.fx .seg2 button {
   min-height: 34px;
   padding: 0 14px;
   border-radius: 8px;
@@ -3377,7 +3438,7 @@
   font-weight: 700;
   color: var(--text-2);
 }
-.fx .dtop .seg2 button.on {
+.fx .seg2 button.on {
   background: #fff;
   color: var(--ink);
   box-shadow: 0 1px 3px rgba(11, 18, 38, 0.16);
@@ -5932,8 +5993,18 @@ a.partner:hover {
   .list-tools .sort-by {
     width: 100%;
   }
-  .fx .order-tools .in {
+  .fx .order-tools .in,
+  .order-way .seg2,
+  .branch-menu,
+  .branch-menu > .btn,
+  .branch-menu .pop {
     width: 100%;
+  }
+  .fx .order-way .seg2 button {
+    flex: 1 0 auto;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 8px;
   }
   .sort-by > .sm {
     flex: none;

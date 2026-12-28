@@ -194,7 +194,7 @@ export class AdminOrdersService {
 
   private matches({ place, q }: OrderListQuery): Prisma.OrderWhereInput {
     const where: Prisma.OrderWhereInput = {};
-    if (place === 'deliver') where.deliveryType = 'deliver';
+    if (place === 'deliver' || place === 'collect') where.deliveryType = place;
     else if (place) where.branchId = place;
     if (q) {
       // Saved numbers start with +252, but people type 061…

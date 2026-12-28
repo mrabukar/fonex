@@ -33,11 +33,11 @@ function guide(order: AdminOrder) {
     to_confirm: {
       title: `Call ${order.customerName.split(/\s+/)[0]} to confirm`,
       text: collect
-        ? "Check the items, and agree when they can collect."
+        ? "Check the items, and agree when they can pick it up."
         : "Check the items, the district and the landmark.",
     },
     ready: collect
-      ? { title: "Waiting to be collected", text: "Take the payment, then hand it over." }
+      ? { title: "Waiting for pickup", text: "Take the payment, then hand it over." }
       : { title: "Pack it for the driver", text: "Mark it once the driver has it." },
     with_driver: {
       title: "On its way",
@@ -274,7 +274,7 @@ export function OrderPage({ number }: { number: string }) {
                 <span>{total(order.subtotalCents / 100)}</span>
               </div>
               <div className="kv" style={{ padding: "6px 0" }}>
-                <span className="mut">{collect ? "Collection" : "Delivery"}</span>
+                <span className="mut">{collect ? "Pickup" : "Delivery"}</span>
                 <span>{order.deliveryCents ? total(order.deliveryCents / 100) : "Free"}</span>
               </div>
               <div className="kv" style={{ padding: "10px 0" }}>
@@ -318,7 +318,7 @@ export function OrderPage({ number }: { number: string }) {
         <aside className="stack" style={{ gap: 16 }}>
           <section className="abox">
             <h2 className="h3" style={{ marginBottom: 10 }}>
-              {collect ? "Collect from" : "Deliver to"}
+              {collect ? "Pick up from" : "Deliver to"}
             </h2>
             {collect ? (
               <>

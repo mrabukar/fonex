@@ -219,6 +219,7 @@ describe('orders in the admin', () => {
     // The one that waits longest is on top.
     expect(await numbers('?stage=to_confirm')).toEqual([first, second]);
     expect(await numbers('?place=deliver')).toEqual([first, done]);
+    expect(await numbers('?place=collect')).toEqual([second]);
     expect(await numbers(`?place=${branchId}`)).toEqual([second]);
     expect(await numbers('?q=hodan')).toEqual([first]);
     expect(await numbers(`?q=${done.toLowerCase()}`)).toEqual([done]);

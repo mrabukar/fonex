@@ -47,7 +47,7 @@ export const orderNoteSchema = z.object({
 
 export const orderListSchema = z.object({
   stage: stage.optional(),
-  /** "deliver", or the id of the branch where it is collected. */
+  /** "deliver", "collect" for every branch, or the id of the branch where it is collected. */
   place: z.string().max(60).optional(),
   q: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
