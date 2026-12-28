@@ -199,24 +199,6 @@ export function orderTitle(order: Order) {
   return first.quantity > 1 ? `${first.name}, ${first.quantity} units` : first.name;
 }
 
-/* Enquiries */
-
-export function addEnquiry(details: Omit<Enquiry, "id" | "receivedAt" | "answered">) {
-  enquiries.set((all) => [
-    {
-      ...details,
-      id: `e${Date.now()}`,
-      receivedAt: new Date().toISOString(),
-      answered: false,
-    },
-    ...all,
-  ]);
-}
-
-export function setEnquiryAnswered(id: string, answered: boolean) {
-  enquiries.set((all) => all.map((e) => (e.id === id ? { ...e, answered } : e)));
-}
-
 /* News and shopper */
 
 export function saveArticle(article: Article) {

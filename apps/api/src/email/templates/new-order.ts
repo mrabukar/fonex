@@ -1,30 +1,20 @@
 import type { PlacedOrder } from '@fonex/shared';
-import { escapeHtml } from './contact-notification';
+import {
+  cell,
+  emailPage,
+  escapeHtml,
+  heading,
+  LINE,
+  money,
+  phoneText,
+  SOFT,
+} from './layout';
 
 export type NewOrder = PlacedOrder & {
   customerEmail: string | null;
   landmark: string | null;
   note: string | null;
 };
-
-const FONT = 'Helvetica, Arial, sans-serif';
-const INK = '#0B1226';
-const SOFT = '#5B647D';
-const LINE = '1px solid #E7EAF3';
-
-const money = (cents: number) =>
-  (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
-
-/** +252612345678 as 061 234 5678. */
-const phoneText = (phone: string) =>
-  phone.replace(/^\+252(\d{2})(\d{3})(\d{4})$/, '0$1 $2 $3');
-
-const timeText = (at: Date | string) =>
-  new Date(at).toLocaleString('en-GB', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Africa/Mogadishu',
-  });
 
 const optionText = (item: NewOrder['items'][number]) =>
   [item.colour, item.size].filter(Boolean).join(', ');
@@ -45,10 +35,6 @@ export const newOrderSubject = (order: NewOrder) =>
   }`;
 
 export function newOrderHtml(order: NewOrder, url: string): string {
-  const cell = `font-family:${FONT};font-size:15px;line-height:1.5;color:${INK};`;
-  const heading = (text: string) =>
-    `<div style="font-family:${FONT};font-size:13px;color:${SOFT};margin:0 0 4px;">${text}</div>`;
-
   const items = order.items
     .map(
       (item) => `
@@ -68,27 +54,13 @@ export function newOrderHtml(order: NewOrder, url: string): string {
                     <td align="right" style="${cell}${style}white-space:nowrap;">${value}</td>
                   </tr>`;
 
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-  </head>
-  <body style="margin:0;padding:0;background:#F1F3FA;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F1F3FA;padding:24px 12px;">
-      <tr>
-        <td align="center">
-          <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#FFFFFF;border-radius:14px;overflow:hidden;border:${LINE};">
-            <tr>
-              <td style="background:#14144F;padding:28px 28px 26px;">
-                <div style="font-family:${FONT};font-size:14px;color:#C9CDEB;">New order ${escapeHtml(order.number)}</div>
-                <div style="font-family:${FONT};font-size:25px;line-height:1.3;font-weight:bold;color:#FFFFFF;margin:6px 0 4px;">Call ${escapeHtml(order.customerName)} to confirm</div>
-                <div style="font-family:${FONT};font-size:14px;color:#C9CDEB;margin-bottom:20px;">${timeText(order.createdAt)}, Mogadishu time</div>
-                <a href="${escapeHtml(url)}" style="display:inline-block;background:#F5A623;color:${INK};font-family:${FONT};font-size:15px;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;">Open the order</a>
-              </td>
-            </tr>
-            <tr>
-              <td style="padding:24px 28px 28px;">
+  return emailPage({
+    kind: `New order ${order.number}`,
+    title: `Call ${order.customerName} to confirm`,
+    at: order.createdAt,
+    button: 'Open the order',
+    url,
+    body: `
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                   <tr>
                     <td style="${cell}padding-bottom:18px;">
@@ -108,15 +80,8 @@ export function newOrderHtml(order: NewOrder, url: string): string {
                   ${sumRow('Items', money(order.subtotalCents), `color:${SOFT};padding-top:14px;`)}
                   ${sumRow(order.deliveryType === 'collect' ? 'Pickup' : 'Delivery', feeText(order), `color:${SOFT};padding-top:4px;`)}
                   ${sumRow('To collect from the customer', money(order.totalCents), 'font-size:17px;font-weight:bold;padding-top:10px;')}
-                </table>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>`;
+                </table>`,
+  });
 }
 
 export function newOrderText(order: NewOrder, url: string): string {

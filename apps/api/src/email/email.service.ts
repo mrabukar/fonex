@@ -3,6 +3,7 @@ import { createTransport, type Transporter } from 'nodemailer';
 import {
   contactNotificationHtml,
   contactNotificationText,
+  contactNotificationSubject,
   type ContactNotification,
 } from './templates/contact-notification';
 import {
@@ -19,6 +20,9 @@ const REQUIRED_ENV_VARS = [
   'SMTP_PASS',
   'CONTACT_NOTIFICATION_EMAIL',
 ] as const;
+
+const adminUrl = (path: string) =>
+  `${(process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(',')[0].trim()}/admin/${path}`;
 
 @Injectable()
 export class EmailService {
@@ -52,23 +56,21 @@ export class EmailService {
     this.orderEmail = process.env.ORDER_NOTIFICATION_EMAIL || this.notificationEmail;
   }
 
-  async sendContactNotification(submission: ContactNotification) {
-    const siteUrl = (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(',')[0].trim();
-    const productUrl = submission.productId ? `${siteUrl}/products/${submission.productId}` : undefined;
+  async sendContactNotification(message: ContactNotification) {
+    const url = adminUrl(`enquiries?open=${message.id}`);
 
     await this.transporter.sendMail({
       from: `Fonex Supply Limited <${this.sender}>`,
       to: this.notificationEmail,
-      replyTo: submission.email,
-      subject: `New enquiry from ${submission.name}`,
-      html: contactNotificationHtml(submission, productUrl),
-      text: contactNotificationText(submission, productUrl),
+      replyTo: message.email ?? undefined,
+      subject: contactNotificationSubject(message),
+      html: contactNotificationHtml(message, url),
+      text: contactNotificationText(message, url),
     });
   }
 
   async sendNewOrder(order: NewOrder) {
-    const siteUrl = (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(',')[0].trim();
-    const url = `${siteUrl}/admin/orders/${order.number}`;
+    const url = adminUrl(`orders/${order.number}`);
 
     await this.transporter.sendMail({
       from: `Fonex Supply Limited <${this.sender}>`,

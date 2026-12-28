@@ -1,4 +1,5 @@
 export * from "./contact.schema";
+export * from "./enquiry-admin.schema";
 export * from "./category.schema";
 export * from "./product.schema";
 export * from "./partner.schema";

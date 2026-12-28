@@ -152,12 +152,12 @@ export function Dashboard() {
                     <Pic src={p?.colours[0].image ?? "/shop/logo.webp"} />
                   </span>
                   <div>
-                    <Link href={`/admin/enquiries?open=${e.id}`} className="nm">
+                    <Link href="/admin/enquiries" className="nm">
                       {p?.name ?? e.topic}
                     </Link>
                     <p className="sm mut">{e.name}</p>
                   </div>
-                  <Link href={`/admin/enquiries?open=${e.id}`} className="btn sec2 s">
+                  <Link href="/admin/enquiries" className="btn sec2 s">
                     Answer
                   </Link>
                 </div>

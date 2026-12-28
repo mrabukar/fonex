@@ -36,9 +36,3 @@ export const supportPhone = {
   whatsapp: "252772000043",
 };
 export const supportEmail = "info@fonexsupply.com";
-
-/**
- * While true, the contact form says plainly that messages are samples and don't reach Fonex.
- * Set it to false once they are saved by the API.
- */
-export const isPreview = true;

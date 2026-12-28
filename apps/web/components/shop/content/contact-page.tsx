@@ -1,17 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { enquiryTopics } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Pic } from "@/components/fx/pic";
 import { phoneError } from "@/components/shop/checkout/phone-error";
 import { useShop } from "@/components/shop/shop-data";
+import { ApiError, apiClient } from "@/lib/api-client";
 import { siteConfig } from "@/lib/content";
-import { enquiryTopics } from "@/lib/mock/enquiries";
-import { isPreview, supportEmail, supportPhone } from "@/lib/mock/settings";
+import { supportEmail, supportPhone } from "@/lib/mock/settings";
 import { FALLBACK_TILE } from "@/lib/cart";
-import { addEnquiry } from "@/lib/mock/stores";
 
 export function ContactPage() {
   const params = useSearchParams();
@@ -19,9 +19,14 @@ export function ContactPage() {
   const topic = params.get("topic") ?? "";
   const [sent, setSent] = useState<{ name: string; message: string } | null>(null);
   const [phoneIssue, setPhoneIssue] = useState("");
+  const [problem, setProblem] = useState("");
+  const [saving, setSaving] = useState(false);
+  /** Known at once, so a fast second press sends nothing. */
+  const sending = useRef(false);
 
-  function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (sending.current) return;
     const data = new FormData(event.currentTarget);
     const text = (key: string) => String(data.get(key) ?? "").trim();
     const issue = phoneError(text("phone"));
@@ -30,15 +35,28 @@ export function ContactPage() {
       document.getElementById("contact-phone")?.focus();
       return;
     }
-    addEnquiry({
-      name: text("name"),
-      phone: text("phone"),
-      email: text("email"),
-      topic: product ? "Asking for a price" : text("topic"),
-      message: text("message"),
-      productId: product?.id ?? null,
-    });
-    setSent({ name: text("name"), message: text("message") });
+    sending.current = true;
+    setSaving(true);
+    setProblem("");
+    try {
+      await apiClient.post("/api/contact", {
+        name: text("name"),
+        phone: text("phone"),
+        email: text("email"),
+        interest: product ? "Asking for a price" : text("topic"),
+        message: text("message"),
+        productId: product?.id,
+      });
+      setSent({ name: text("name"), message: text("message") });
+    } catch (err) {
+      setProblem(
+        err instanceof ApiError && [400, 429].includes(err.status)
+          ? err.message
+          : "Your message wasn’t sent. Check your connection and try again. What you wrote is still here.",
+      );
+    }
+    sending.current = false;
+    setSaving(false);
   }
 
   const whatsapp =
@@ -85,14 +103,10 @@ export function ContactPage() {
               <Icon name="check" size={18} />
             </span>
             <h2 className="h2">Thank you, {sent.name}.</h2>
-            <p className="lead">
-              {isPreview
-                ? "This is a preview, so your message was saved on this device only. Send it on WhatsApp to reach Fonex."
-                : "We have your message and will get back to you."}
-            </p>
+            <p className="lead">We have your message and will get back to you.</p>
             <a href={whatsapp!} target="_blank" rel="noopener noreferrer" className="btn pri">
               <Icon name="chat" />
-              Send it on WhatsApp
+              Send it on WhatsApp too
             </a>
             <Link href="/products" className="btn">
               Keep shopping
@@ -132,7 +146,14 @@ export function ContactPage() {
             <div className="g2">
               <div className="fld">
                 <label htmlFor="contact-name">Full name</label>
-                <input id="contact-name" name="name" className="in" required autoComplete="name" />
+                <input
+                  id="contact-name"
+                  name="name"
+                  className="in"
+                  required
+                  maxLength={80}
+                  autoComplete="name"
+                />
               </div>
               <div className="fld">
                 <label htmlFor="contact-phone">Phone number</label>
@@ -163,6 +184,7 @@ export function ContactPage() {
                 name="email"
                 type="email"
                 className="in"
+                maxLength={200}
                 autoComplete="email"
               />
             </div>
@@ -188,6 +210,7 @@ export function ContactPage() {
                 name="message"
                 className="in"
                 required
+                maxLength={3000}
                 style={{ minHeight: 150 }}
                 key={product?.id}
                 defaultValue={
@@ -195,8 +218,13 @@ export function ContactPage() {
                 }
               />
             </div>
-            <button type="submit" className="btn pri">
-              Send message
+            {problem && (
+              <p className="hint e" role="alert">
+                {problem}
+              </p>
+            )}
+            <button type="submit" className="btn pri" aria-disabled={saving}>
+              {saving ? "Sending…" : "Send message"}
             </button>
           </form>
         )}

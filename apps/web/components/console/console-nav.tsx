@@ -7,8 +7,8 @@ import { Icon, type IconName } from "@/components/fx/icon";
 import { Logo } from "@/components/fx/logo";
 import { useDismiss } from "@/components/fx/use-dismiss";
 import { apiClient } from "@/lib/api-client";
+import { ENQUIRIES, onEnquiriesChanged } from "@/lib/enquiries";
 import { resetMockData } from "@/lib/mock/create-store";
-import { useEnquiries } from "@/lib/mock/stores";
 import { onOrdersChanged, ORDERS } from "@/lib/orders";
 import { usePoll } from "@/lib/use-poll";
 
@@ -29,24 +29,24 @@ const moreItems = shopItems.slice(1);
 
 type AccountProps = { email: string; onChangePassword: () => void; onSignOut: () => void };
 
-/** How many orders wait for a call. It keeps the last count when the server can't be reached. */
-function useWaitingOrders() {
+/** How many orders or messages wait for the team. It keeps the last count when the server can't be reached. */
+function useWaiting(path: string, onChanged: (run: () => void) => () => void) {
   const [count, setCount] = useState(0);
   const load = useCallback(() => {
-    apiClient.get<{ count: number }>(`${ORDERS}/waiting`).then(
+    apiClient.get<{ count: number }>(`${path}/waiting`).then(
       (waiting) => setCount(waiting.count),
       () => {},
     );
-  }, []);
+  }, [path]);
   usePoll(load);
-  useEffect(() => onOrdersChanged(load), [load]);
+  useEffect(() => onChanged(load), [onChanged, load]);
   return count;
 }
 
 export function ConsoleNav(account: AccountProps) {
   const pathname = usePathname();
-  const toConfirm = useWaitingOrders();
-  const toAnswer = useEnquiries().filter((e) => !e.answered).length;
+  const toConfirm = useWaiting(ORDERS, onOrdersChanged);
+  const toAnswer = useWaiting(ENQUIRIES, onEnquiriesChanged);
   const on = (href: string) => pathname.startsWith(href);
 
   const daily: Item[] = [

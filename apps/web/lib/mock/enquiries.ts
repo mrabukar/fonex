@@ -48,10 +48,3 @@ export const sampleEnquiries: Enquiry[] = [
     answered: true,
   },
 ];
-
-export const enquiryTopics = [
-  "Asking for a price",
-  "Buying products",
-  "Spare parts and support",
-  "General question",
-];

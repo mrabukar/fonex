@@ -3181,6 +3181,27 @@
   padding: 26px 0 26px 36px;
   min-width: 0;
 }
+/* On a phone the page itself scrolls, one thing at a time. */
+@media (min-width: 640px) {
+  .inbox.inbox-scroll {
+    grid-template-rows: minmax(0, 1fr);
+    /* The rest of the screen. The list and the message each scroll on their own. */
+    height: max(420px, calc(100dvh - 210px));
+    min-height: 0;
+  }
+  .inbox.inbox-scroll > .li,
+  .inbox.inbox-scroll > .de {
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .inbox.inbox-scroll > .de {
+    padding-right: 16px;
+  }
+  /* Inside, because the scrolling edge would cut it off. */
+  .fx .inbox.inbox-scroll .li button:focus-visible {
+    outline-offset: -3px;
+  }
+}
 .slots {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -20,7 +20,7 @@ export function toPhone(text: string) {
   return /^[1-9]\d{8}$/.test(digits) ? `+252${digits}` : null;
 }
 
-const optionalText = (max: number) =>
+export const optionalText = (max: number) =>
   z
     .string()
     .trim()
@@ -30,7 +30,7 @@ const optionalText = (max: number) =>
 
 const id = z.string().min(1).max(60);
 
-const phoneField = z
+export const phoneField = z
   .string()
   .max(30, "Check this phone number")
   .transform((text, ctx) => {
@@ -39,6 +39,11 @@ const phoneField = z
     ctx.addIssue({ code: "custom", message: "Check this phone number" });
     return z.NEVER;
   });
+
+export const optionalEmail = z
+  .union([z.literal(""), z.email("Check this email address").max(200)])
+  .nullish()
+  .transform((text) => text || null);
 
 /** "fx 7k3m9q" as FX-7K3M9Q. Returns null when it can't be an order number. */
 export function toOrderNumber(text: string) {
@@ -75,10 +80,7 @@ export const orderSchema = z.object({
   clientKey: z.uuid(),
   name: z.string().trim().min(1, "Add your name").max(80, "Use 80 characters or fewer"),
   phone: phoneField,
-  email: z
-    .union([z.literal(""), z.email("Check this email address").max(200)])
-    .nullish()
-    .transform((text) => text || null),
+  email: optionalEmail,
   delivery: z.discriminatedUnion("type", [
     z.object({
       type: z.literal("deliver"),

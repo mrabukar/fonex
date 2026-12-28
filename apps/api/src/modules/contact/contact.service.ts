@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { ContactInput } from '@fonex/shared';
 import { PrismaService } from '../../prisma/prisma.service';
+import { type ContactNotification } from '../../email/templates/contact-notification';
 import { EmailService } from '../../email/email.service';
 
 @Injectable()
@@ -12,26 +13,36 @@ export class ContactService {
     private readonly email: EmailService,
   ) {}
 
-  async submit(input: ContactInput) {
-    const submission = await this.prisma.contactSubmission.create({ data: input });
+  async submit({ productId, ...input }: ContactInput) {
+    // The message matters more than the product, which may just have been removed.
+    const product = productId
+      ? await this.prisma.product.findUnique({
+          where: { id: productId },
+          select: { id: true, name: true },
+        })
+      : null;
+    const { id, createdAt } = await this.prisma.contactSubmission.create({
+      data: { ...input, productId: product?.id },
+      select: { id: true, createdAt: true },
+    });
+    // Not awaited, so a slow mail server never keeps the customer waiting.
+    void this.tellTeam({
+      ...input,
+      id,
+      createdAt,
+      productName: product?.name ?? null,
+    });
+    return { received: true, id };
+  }
 
+  /** The message is already saved, so an email that fails is only logged. */
+  private async tellTeam(message: ContactNotification) {
     try {
-      const product = input.productId
-        ? await this.prisma.product.findUnique({
-            where: { id: input.productId },
-            select: { name: true },
-          })
-        : null;
-
-      await this.email.sendContactNotification({
-        ...input,
-        id: submission.id,
-        productName: product?.name,
-      });
+      await this.email.sendContactNotification(message);
     } catch (error) {
-      this.logger.warn(`Failed to send notification email for submission ${submission.id}: ${error}`);
+      this.logger.warn(
+        `The team email for message ${message.id} was not sent: ${error}`,
+      );
     }
-
-    return { received: true, id: submission.id };
   }
 }
