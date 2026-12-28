@@ -92,7 +92,7 @@ export type OrderStage = (typeof orderStages)[number];
 export const orderStageLabels: Record<OrderStage, string> = {
   to_confirm: "To confirm",
   ready: "Ready to send",
-  with_driver: "With the driver",
+  with_driver: "Out for delivery",
   delivered: "Delivered",
   cancelled: "Cancelled",
 };

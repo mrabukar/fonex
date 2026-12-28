@@ -50,7 +50,7 @@ const tabs: Record<OrderStage | "all", string> = {
   all: "All",
   to_confirm: "To confirm",
   ready: "Confirmed",
-  with_driver: "With the driver",
+  with_driver: "Out for delivery",
   delivered: "Finished",
   cancelled: "Cancelled",
 };

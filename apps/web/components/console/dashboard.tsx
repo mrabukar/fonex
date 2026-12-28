@@ -51,7 +51,7 @@ export function Dashboard() {
         <Count
           href="/admin/orders?stage=with_driver"
           value={at("with_driver").length}
-          label="With the driver"
+          label="Out for delivery"
         />
         <Count href="/admin/enquiries" value={waiting.length} label="Enquiries to answer" />
       </div>

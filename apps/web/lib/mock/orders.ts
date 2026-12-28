@@ -22,7 +22,7 @@ function item(productId: string, colour: string, size = "", quantity = 1): Order
 const steps: { stage: OrderStage; label: string }[] = [
   { stage: "to_confirm", label: "Order placed" },
   { stage: "ready", label: "Confirmed" },
-  { stage: "with_driver", label: "Left with driver" },
+  { stage: "with_driver", label: "Out for delivery" },
   { stage: "delivered", label: "Delivered" },
 ];
 

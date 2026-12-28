@@ -21,7 +21,7 @@ export function stageText({ stage, deliveryType }: Going) {
   return {
     to_confirm: "To confirm",
     ready: collect ? "Ready for pickup" : "Getting ready",
-    with_driver: "With the driver",
+    with_driver: "Out for delivery",
     delivered: collect ? "Picked up" : "Delivered",
     cancelled: "Cancelled",
   }[stage];
@@ -31,7 +31,7 @@ export function stageText({ stage, deliveryType }: Going) {
 export function stepText({ stage, deliveryType }: Going) {
   const steps: Partial<Record<OrderStage, string>> = {
     to_confirm: "Confirm order",
-    ready: deliveryType === "collect" ? "Picked up and paid" : "Give to driver",
+    ready: deliveryType === "collect" ? "Picked up and paid" : "Send out for delivery",
     with_driver: "Delivered and paid",
   };
   return steps[stage];
@@ -43,7 +43,7 @@ export function eventText(
 ) {
   return {
     confirmed: "Confirmed",
-    with_driver: "Given to the driver",
+    with_driver: "Sent out for delivery",
     delivered: deliveryType === "collect" ? "Picked up and paid" : "Delivered and paid",
     back: "Went back a step",
     no_answer: "No answer",

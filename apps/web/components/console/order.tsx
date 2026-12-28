@@ -41,7 +41,7 @@ function guide(order: AdminOrder) {
       ? { title: "Waiting for pickup", text: "Take the payment, then hand it over." }
       : { title: "Pack it for the driver", text: "Mark it once the driver has it." },
     with_driver: {
-      title: "On its way",
+      title: "Out for delivery",
       text: "Mark it when it has arrived and the customer has paid.",
     },
     delivered: { title: "All done", text: "The customer has the order and has paid." },

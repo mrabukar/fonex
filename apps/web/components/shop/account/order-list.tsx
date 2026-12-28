@@ -7,7 +7,7 @@ import type { Order, OrderStage } from "@/lib/mock/types";
 export const customerStage: Record<OrderStage, { label: string; className: string }> = {
   to_confirm: { label: "Waiting for our call", className: "tag w" },
   ready: { label: "Confirmed", className: "tag w" },
-  with_driver: { label: "On its way", className: "tag w" },
+  with_driver: { label: "Out for delivery", className: "tag w" },
   delivered: { label: "Delivered", className: "tag g" },
   cancelled: { label: "Cancelled", className: "tag m" },
 };

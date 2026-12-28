@@ -83,7 +83,7 @@ function stepsOf(
     : [
         ordered,
         { name: "Confirmed", icon: "call", at: order.confirmedAt },
-        { name: "With the driver", icon: "truck", at: order.withDriverAt },
+        { name: "Out for delivery", icon: "truck", at: order.withDriverAt },
         { name: "Delivered", icon: "home", at: order.deliveredAt },
       ];
 }
