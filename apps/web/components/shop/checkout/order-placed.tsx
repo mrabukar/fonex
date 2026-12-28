@@ -26,7 +26,7 @@ export function OrderPlaced({ placed }: { placed: Placed }) {
     ...order.items.map(
       (i) => `${i.quantity} x ${[i.name, i.colour, i.size].filter(Boolean).join(", ")}`,
     ),
-    `${collect ? "Collect from" : "Deliver to"}: ${place}`,
+    `${collect ? "Pick up from" : "Deliver to"}: ${place}`,
     `To pay: ${due}`,
   ].join("\n");
 
@@ -78,10 +78,13 @@ export function OrderPlaced({ placed }: { placed: Placed }) {
           <section className="ticket" aria-label="Your order ticket">
             <div className="row between">
               <Logo />
-              <span className="sm mut">{date(String(order.createdAt))}</span>
+              <span className="stamp">Ordered</span>
             </div>
             <div>
-              <p className="sm mut">Order number</p>
+              <p className="sm mut row between">
+                <span>Order number</span>
+                <span>{date(String(order.createdAt))}</span>
+              </p>
               <div className="row between wr" style={{ columnGap: 16 }}>
                 <strong className="disp order-no">{order.number}</strong>
                 <button type="button" className="link" style={{ minHeight: 44 }} onClick={copy}>
@@ -106,11 +109,11 @@ export function OrderPlaced({ placed }: { placed: Placed }) {
             <div className="tear" />
             <div className="row between end">
               <div style={{ minWidth: 0 }}>
-                <p className="sm mut">{collect ? "Collect from" : "Deliver to"}</p>
+                <p className="sm mut">{collect ? "Pick up from" : "Deliver to"}</p>
                 <b>{place}</b>
               </div>
               <div className="pay">
-                <p className="sm mut">{collect ? "Pay when you collect" : "Pay on delivery"}</p>
+                <p className="sm mut">{collect ? "Pay at pickup" : "Pay on delivery"}</p>
                 <strong className="disp">{due}</strong>
               </div>
             </div>

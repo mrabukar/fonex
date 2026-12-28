@@ -6,7 +6,6 @@ export type Draft = {
   phone: string;
   email: string;
   way: "deliver" | "collect";
-  regionId: string;
   districtId: string;
   landmark: string;
   note: string;
@@ -19,7 +18,6 @@ const blank: Draft = {
   phone: "",
   email: "",
   way: "deliver",
-  regionId: "",
   districtId: "",
   landmark: "",
   note: "",

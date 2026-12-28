@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { ShopProduct } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
@@ -9,13 +10,14 @@ import { Pic } from "@/components/fx/pic";
 import { addWithNotice } from "@/components/shop/add-to-cart";
 import { ProductPrice } from "@/components/shop/product-price";
 import { StockLabel } from "@/components/shop/stock-label";
-import { FALLBACK_TILE } from "@/lib/cart";
+import { FALLBACK_TILE, useInCart } from "@/lib/cart";
 import { colourStock, firstColour, quickVariant } from "@/lib/catalogue";
 
 export function QuickLook({ product, onClose }: { product: ShopProduct; onClose: () => void }) {
   const [colour, setColour] = useState(() => firstColour(product));
-  const [added, setAdded] = useState(false);
   const variant = quickVariant(product, colour.id);
+  const inCart = useInCart(variant?.id);
+  const router = useRouter();
 
   return (
     <Overlay label={`Quick look: ${product.name}`} className="modal" onClose={onClose}>
@@ -54,25 +56,29 @@ export function QuickLook({ product, onClose }: { product: ShopProduct; onClose:
                 style={{ background: c.swatch }}
                 aria-label={c.name}
                 aria-pressed={c === colour}
-                onClick={() => {
-                  setColour(c);
-                  setAdded(false);
-                }}
+                onClick={() => setColour(c)}
               />
             ))}
             <span className="sm b">{colour.name}</span>
           </div>
           {variant ? (
-            <button
-              type="button"
-              className="btn pri"
-              onClick={() => {
-                if (addWithNotice(variant.id, 1)) setAdded(true);
-              }}
-            >
-              {added && <Icon name="check" />}
-              {added ? "Added to cart" : "Add to cart"}
-            </button>
+            <>
+              <button
+                type="button"
+                className={inCart ? "btn amb" : "btn pri"}
+                onClick={() => (inCart ? router.push("/checkout") : addWithNotice(variant.id, 1))}
+              >
+                {inCart ? "Go to checkout" : "Add to cart"}
+              </button>
+              <p role="status" className="sm in-cart">
+                {inCart > 0 && (
+                  <>
+                    <Icon name="check" size={18} />
+                    {inCart} in your cart.
+                  </>
+                )}
+              </p>
+            </>
           ) : (
             <Link href={`/contact?product=${product.slug}`} className="btn pri">
               {product.priceOnRequest ? "Ask for the price" : "Ask when it’s back"}

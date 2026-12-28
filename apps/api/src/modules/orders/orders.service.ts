@@ -181,7 +181,7 @@ export class OrdersService {
           code: 'place_unavailable',
           message: branch
             ? `${branch.name} doesn’t have everything in your order. Choose another branch or delivery.`
-            : 'You can’t collect from this branch any more. Choose another one or delivery.',
+            : 'You can’t pick up from this branch any more. Choose another one or delivery.',
         });
       return {
         deliveryType: 'collect' as const,

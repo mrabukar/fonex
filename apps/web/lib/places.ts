@@ -64,10 +64,24 @@ const fold = (text: string) =>
     .replace(/c/g, "")
     .replace(/(.)\1+/g, "$1");
 
+const spellings = (name: string) =>
+  [name, ...(otherNames[name] ?? "").split(" ")].map(fold).filter(Boolean);
+
+/** How well a name fits what was typed: 3 is the whole name, 2 its start, 1 a part, 0 not at all. */
+export function placeMatch(name: string, text: string) {
+  const query = fold(text);
+  // Letters that are evened out, like a lone C, leave nothing to compare.
+  if (!query) return name.toLowerCase().startsWith(text.trim().toLowerCase()) ? 2 : 0;
+  const words = spellings(name);
+  if (words.includes(query)) return 3;
+  if (words.some((word) => word.startsWith(query))) return 2;
+  return words.some((word) => word.includes(query)) ? 1 : 0;
+}
+
 const searchable = places.map((place) => ({
   place,
   name: fold(place.name),
-  words: [place.name, ...(otherNames[place.name] ?? "").split(" ")].map(fold).join(" "),
+  words: spellings(place.name).join(" "),
 }));
 
 /** Names that start with the text come first. Nothing typed gives the regions. */

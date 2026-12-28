@@ -13,6 +13,10 @@ const wishlist = createStore<string[]>("shop-wishlist", []);
 export const useCart = cart.use;
 export const clearCart = () => cart.set([]);
 
+/** How many of this exact colour and size are in the cart. */
+export const useInCart = (variantId: string | undefined) =>
+  cart.use().find((l) => l.variantId === variantId)?.quantity ?? 0;
+
 /** Adds as many as fit and returns how many that was. */
 export function addToCart(variantId: string, quantity: number) {
   const inCart = cart.get().find((l) => l.variantId === variantId)?.quantity ?? 0;

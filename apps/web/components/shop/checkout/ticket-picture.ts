@@ -111,10 +111,10 @@ export async function ticketPicture({ order, place }: Placed) {
     pen.fill();
   }
 
-  text(collect ? "Collect from" : "Deliver to", LEFT, tear + 76, `500 30px ${body}`, "#4c566f");
+  text(collect ? "Pick up from" : "Deliver to", LEFT, tear + 76, `500 30px ${body}`, "#4c566f");
   where.forEach((line, i) => text(line, LEFT, tear + 122 + i * 46, `700 34px ${body}`));
   text(
-    collect ? "Pay when you collect" : "Pay on delivery",
+    collect ? "Pay at pickup" : "Pay on delivery",
     LEFT,
     bottom - 58,
     `500 30px ${body}`,

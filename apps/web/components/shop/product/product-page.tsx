@@ -14,7 +14,14 @@ import { OldPrice } from "@/components/shop/product-price";
 import { useShop } from "@/components/shop/shop-data";
 import { StockLabel } from "@/components/shop/stock-label";
 import { WhatsAppLink } from "@/components/shop/whatsapp-link";
-import { FALLBACK_TILE, toggleWishlist, useIsSaved } from "@/lib/cart";
+import {
+  FALLBACK_TILE,
+  removeFromCart,
+  setCartQuantity,
+  toggleWishlist,
+  useInCart,
+  useIsSaved,
+} from "@/lib/cart";
 import {
   canOrder,
   centsText,
@@ -58,7 +65,24 @@ export function ProductPage({ product }: { product: ShopProductDetails }) {
   const intro = product.summary || product.description;
   const about = product.summary && product.description;
 
-  const add = () => variant && setAdded(addWithNotice(variant.id, quantity));
+  const inCart = useInCart(variant?.id);
+
+  function add() {
+    if (!variant) return;
+    setAdded(addWithNotice(variant.id, quantity));
+    setQuantity(1);
+  }
+  /** Once it's in the cart, the same button is the way to the checkout. */
+  const mainButton = (
+    <button
+      type="button"
+      className={inCart ? "btn amb" : "btn pri"}
+      style={{ flex: 1 }}
+      onClick={inCart ? () => router.push("/checkout") : add}
+    >
+      {inCart ? "Go to checkout" : "Add to cart"}
+    </button>
+  );
   const question = `Hi Fonex, I have a question about the ${product.name} (${[colour.name, size?.label].filter(Boolean).join(", ")}).`;
 
   const highlights = [
@@ -197,21 +221,32 @@ export function ProductPage({ product }: { product: ShopProductDetails }) {
             {variant ? (
               <>
                 <div className="row" style={{ alignItems: "stretch" }}>
-                  <Quantity value={quantity} onChange={setQuantity} max={MAX_QUANTITY} tall />
-                  <button type="button" className="btn pri" style={{ flex: 1 }} onClick={add}>
-                    Add to cart
-                  </button>
+                  {inCart ? (
+                    <Quantity
+                      value={inCart}
+                      onChange={(next) =>
+                        next ? setCartQuantity(variant.id, next) : removeFromCart([variant.id])
+                      }
+                      min={0}
+                      max={MAX_QUANTITY}
+                      tall
+                    />
+                  ) : (
+                    <Quantity value={quantity} onChange={setQuantity} max={MAX_QUANTITY} tall />
+                  )}
+                  {mainButton}
                 </div>
-                <button
-                  type="button"
-                  className="btn amb"
-                  onClick={() => {
-                    addWithNotice(variant.id, quantity);
-                    router.push("/checkout");
-                  }}
-                >
-                  Buy now
-                </button>
+                <p role="status" className="sm in-cart">
+                  {inCart > 0 && (
+                    <>
+                      <Icon name="check" size={18} />
+                      {inCart} in your cart.{" "}
+                      <Link href="/cart" className="link">
+                        View cart
+                      </Link>
+                    </>
+                  )}
+                </p>
                 {stock === "pre_order" && (
                   <p className="sm mut" style={{ marginTop: -8 }}>
                     Order now and we’ll deliver it when it arrives.
@@ -340,9 +375,7 @@ export function ProductPage({ product }: { product: ShopProductDetails }) {
             </strong>
             <p className="sm mut">{[colour.name, size?.label].filter(Boolean).join(", ")}</p>
           </div>
-          <button type="button" className="btn pri" style={{ flex: 1 }} onClick={add}>
-            Add to cart
-          </button>
+          {mainButton}
         </div>
       )}
       {added > 0 && (

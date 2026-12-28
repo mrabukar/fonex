@@ -8,7 +8,6 @@ import { Icon } from "@/components/fx/icon";
 import { Logo } from "@/components/fx/logo";
 import { GoneNote } from "@/components/shop/gone-note";
 import { LoadFailed } from "@/components/shop/load-failed";
-import { OrderItems } from "@/components/shop/order-items";
 import { useShop } from "@/components/shop/shop-data";
 import { clearCart, useCartItems } from "@/lib/cart";
 import { directionsLink } from "@/lib/branches";
@@ -18,8 +17,10 @@ import { useHydrated } from "@/lib/mock/create-store";
 import { supportPhone } from "@/lib/mock/settings";
 import { unitCount } from "@/lib/mock/stores";
 import { BranchChoice } from "./branch-choice";
+import { DistrictSearch } from "./district-search";
 import { type Draft, useDraft } from "./draft";
 import { keepLastOrder, lastOrder, type Placed } from "./last-order";
+import { LiveTicket } from "./live-ticket";
 import { Option } from "./option";
 import { OrderPlaced } from "./order-placed";
 import { mainItem, OrderRing } from "./order-ring";
@@ -144,13 +145,14 @@ function Form({
       : canCollect
         ? "collect"
         : "deliver";
-  const region = regions?.length === 1 ? regions[0] : regions?.find((r) => r.id === draft.regionId);
+  const region = regions?.find((r) => r.districts.some((d) => d.id === draft.districtId));
   const district = region?.districts.find((d) => d.id === draft.districtId);
   const branch = eligible.find((b) => b.id === draft.branchId);
   const placeText =
     way === "collect"
       ? branch && [`${branch.name}, ${branch.city}`, branch.address].filter(Boolean).join(". ")
-      : district && `${district.name}, ${region!.name}. ${draft.landmark}`;
+      : district &&
+        [`${district.name}, ${region!.name}`, draft.landmark.trim()].filter(Boolean).join(". ");
   const placeChosen = way === "collect" ? Boolean(branch) : Boolean(district && draft.landmark);
   const step = draft.step === 3 && !placeChosen ? 2 : draft.step;
 
@@ -189,9 +191,7 @@ function Form({
     setErrors((now) => ({ ...now, ...cleared }));
   }
 
-  function field(
-    key: "name" | "phone" | "email" | "regionId" | "districtId" | "landmark" | "note",
-  ) {
+  function field(key: "name" | "phone" | "email" | "landmark" | "note") {
     return {
       id: key,
       name: key,
@@ -199,8 +199,7 @@ function Form({
       className: errors[key] ? "in err" : "in",
       "aria-invalid": Boolean(errors[key]),
       "aria-describedby": errors[key] ? `${key}-error` : undefined,
-      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-        set({ [key]: e.target.value }),
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => set({ [key]: e.target.value }),
     };
   }
 
@@ -212,8 +211,7 @@ function Form({
       if (!orderSchema.shape.email.safeParse(draft.email.trim()).success)
         next.email = "This email doesn’t look right.";
     } else if (step === 2 && way === "deliver") {
-      if (!region) next.regionId = "Choose your region.";
-      if (!district) next.districtId = "Choose your district.";
+      if (!district) next.districtId = "Choose your district from the list.";
       if (!draft.landmark.trim()) next.landmark = "Add a landmark, so the driver can find you.";
     } else if (step === 2 && !branch) next.branchId = "Choose a branch.";
     return next;
@@ -309,30 +307,22 @@ function Form({
       )}
     </div>
   );
-  const totals = (
-    <>
-      <div className="kv" style={{ borderTop: "1px solid var(--rule)", paddingTop: 18 }}>
-        <span>Subtotal</span>
-        <b>{money(subtotal)}</b>
-      </div>
-      <div className="kv">
-        <span>{fee !== null && way === "collect" ? "Collection" : "Delivery"}</span>
-        {fee === null ? <span className="mut">Chosen in step 2</span> : <b>{feeText(fee)}</b>}
-      </div>
-      <div className="kv" style={{ borderTop: "1px solid var(--rule)", paddingTop: 18 }}>
-        <strong className="disp" style={{ fontSize: 20 }}>
-          Total
-        </strong>
-        <strong className="disp" style={{ fontSize: 26 }}>
-          {money(due)}
-        </strong>
-      </div>
-    </>
+  const ticket = (
+    <LiveTicket
+      items={lines}
+      name={draft.name.trim()}
+      phone={draft.phone.trim()}
+      collect={step > 1 && way === "collect"}
+      place={(step > 1 && placeText) || ""}
+      placeId={(way === "collect" ? branch?.id : district?.id) ?? ""}
+      fee={fee === null ? "" : feeText(fee)}
+      due={money(due)}
+    />
   );
 
   const finished = [
     { step: 1 as const, title: "Your details", said: `${draft.name}, ${draft.phone}` },
-    { step: 2 as const, title: way === "collect" ? "Collection" : "Delivery", said: placeText },
+    { step: 2 as const, title: way === "collect" ? "Pickup" : "Delivery", said: placeText },
   ].filter((s) => s.step < step);
   const main = mainItem(items);
   const ring = <OrderRing image={main.image} tile={main.tile} reached={step - 1} />;
@@ -360,7 +350,7 @@ function Form({
         </div>
         {summaryOpen && step < 3 && (
           <div className="wrap inside">
-            <OrderItems items={lines} />
+            {ticket}
             <Link href="/cart" className="link">
               Edit cart
             </Link>
@@ -425,11 +415,11 @@ function Form({
           {step === 2 && (
             <div className="stack" style={{ gap: 18, paddingTop: 24 }}>
               {problem}
-              <div className="g2" role="radiogroup" aria-label="Delivery or collection">
+              <div className="g2" role="radiogroup" aria-label="Delivery or pickup">
                 <Option
                   on={way === "deliver" && canDeliver}
                   off={!canDeliver}
-                  title="Deliver to me"
+                  title="Delivery"
                   note={
                     regions === null
                       ? "The delivery places didn’t load"
@@ -442,12 +432,12 @@ function Form({
                 <Option
                   on={way === "collect"}
                   off={!canCollect}
-                  title="Collect from a branch"
+                  title="In-store pickup"
                   note={
                     canCollect
                       ? "Free"
                       : soon
-                        ? `${soon.name} is arriving soon, so it can’t be collected yet`
+                        ? `${soon.name} is arriving soon, so it can’t be picked up yet`
                         : "No branch has everything in your order"
                   }
                   onPick={() => set({ way: "collect" })}
@@ -472,43 +462,24 @@ function Form({
                 />
               ) : canDeliver ? (
                 <>
-                  <div className="g2">
-                    <div className="fld">
-                      <label htmlFor="regionId">Region</label>
-                      <select
-                        {...field("regionId")}
-                        value={region?.id ?? ""}
-                        onChange={(e) => set({ regionId: e.target.value, districtId: "" })}
-                      >
-                        <option value="" disabled>
-                          Choose your region
-                        </option>
-                        {regions!.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </select>
-                      {error("regionId")}
-                    </div>
-                    <div className="fld">
-                      <label htmlFor="districtId">District</label>
-                      <select
-                        {...field("districtId")}
-                        value={district?.id ?? ""}
-                        disabled={!region}
-                      >
-                        <option value="" disabled>
-                          {region ? "Choose your district" : "Choose a region first"}
-                        </option>
-                        {region?.districts.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.name}, {feeText(d.feeCents)}
-                          </option>
-                        ))}
-                      </select>
-                      {error("districtId")}
-                    </div>
+                  <div className="fld">
+                    <label htmlFor="districtId">Your district</label>
+                    <DistrictSearch
+                      regions={regions!}
+                      chosen={district?.id ?? ""}
+                      onPick={(districtId) => set({ districtId })}
+                      feeText={feeText}
+                      problem={errors.districtId ? "districtId-error" : undefined}
+                    />
+                    {error("districtId") || (
+                      <span className="hint" role="status">
+                        {!district
+                          ? "You’ll see what delivery costs there."
+                          : district.feeCents
+                            ? `Delivery to ${district.name} costs ${money(district.feeCents)}.`
+                            : `Delivery to ${district.name} is free.`}
+                      </span>
+                    )}
                   </div>
                   <div className="fld">
                     <label htmlFor="landmark">Nearest landmark</label>
@@ -548,18 +519,15 @@ function Form({
           )}
           {step === 3 && (
             <div className="stack" style={{ gap: 18, paddingTop: 24 }}>
-              <div className="only-tm" style={{ flexDirection: "column", gap: 16 }}>
-                <OrderItems items={lines} />
-                {totals}
-              </div>
+              <div className="only-tm on-page">{ticket}</div>
               <p
                 className="row"
                 style={{ background: "#F4F6FB", borderRadius: 12, padding: "14px 16px" }}
               >
                 <Icon name="info" />
                 <span>
-                  <b>{way === "collect" ? "Pay when you collect." : "Pay on delivery."}</b> Nothing
-                  to pay now.
+                  <b>{way === "collect" ? "Pay at pickup." : "Pay on delivery."}</b> Nothing to pay
+                  now.
                 </span>
               </p>
               {!refreshing && goneNote}
@@ -582,9 +550,8 @@ function Form({
 
         <aside className="sum order-side no-tm" aria-label="Order summary">
           {ring}
-          <h2 className="h4">Your order</h2>
-          <OrderItems items={lines} />
-          {totals}
+          <h2 className="sr">Your order</h2>
+          {ticket}
           <Link href="/cart" className="link">
             Edit cart
           </Link>
