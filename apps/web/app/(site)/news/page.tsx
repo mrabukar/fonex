@@ -7,9 +7,13 @@ export const metadata: Metadata = {
   description: "Arrivals, offers and updates from Fonex.",
 };
 
-type Props = { searchParams: Promise<{ page?: string | string[] }> };
+type Props = { searchParams: Promise<{ page?: string | string[]; q?: string | string[] }> };
 
 export default async function Page({ searchParams }: Props) {
-  const page = Math.floor(Number((await searchParams).page)) || 1;
-  return <NewsList news={await loadNews(Math.min(Math.max(page, 1), 10_000))} />;
+  const params = await searchParams;
+  const page = Math.min(Math.max(Math.floor(Number(params.page)) || 1, 1), 10_000);
+  const search = String(params.q ?? "")
+    .trim()
+    .slice(0, 100);
+  return <NewsList news={await loadNews(page, search)} search={search} />;
 }

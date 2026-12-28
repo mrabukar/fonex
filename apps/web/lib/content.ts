@@ -190,33 +190,6 @@ export const partnerPillars = [
   },
 ];
 
-export const partnerBenefits = [
-  {
-    title: "Authentic Products",
-    body: "Genuine devices, sourced direct — never grey-market.",
-  },
-  {
-    title: "Competitive Pricing",
-    body: "Fair wholesale rates that protect your margins.",
-  },
-  {
-    title: "Reliable Delivery",
-    body: "Consistent, dependable supply you can plan around.",
-  },
-  {
-    title: "After-Sales Support",
-    body: "Spare parts and service that build customer trust.",
-  },
-  {
-    title: "Transparent Dealing",
-    body: "Honest, ethical business in every transaction.",
-  },
-  {
-    title: "Long-Term Focus",
-    body: "We invest in partnerships, not one-off sales.",
-  },
-];
-
 export const reasons = [
   {
     title: "Authentic, Guaranteed",

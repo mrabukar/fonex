@@ -10,6 +10,10 @@ export const articleText = (html: string) =>
     .replace(/&nbsp;/g, " ")
     .trim();
 
+/** How long an article takes to read, at 200 words a minute. */
+export const readingMinutes = (html: string) =>
+  Math.max(1, Math.round(articleText(html).split(/\s+/).length / 200));
+
 export const articleSchema = z
   .object({
     title: z.string().trim().min(1, "Add a title first").max(150, "Use 150 characters or fewer"),
@@ -56,5 +60,5 @@ export type AdminArticleList = PaginatedResult<ArticleRow> & {
 };
 
 /** What visitors get. Drafts never reach them. */
-export type NewsItem = Omit<ArticleRow, "id" | "published">;
+export type NewsItem = Omit<ArticleRow, "id" | "published"> & { minutes: number };
 export type NewsPage = NewsItem & { body: string };

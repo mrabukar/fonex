@@ -1,35 +1,48 @@
 import Link from "next/link";
-import type { NewsPage } from "@fonex/shared";
+import { articleText, type NewsItem, type NewsPage } from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { date } from "@/lib/format";
-import { ArticleImage } from "./news-list";
+import { ArticleProducts } from "./article-products";
+import { ArticleShare } from "./article-share";
+import { ArticleCards, ArticleImage } from "./news-list";
 
-export function ArticlePage({ article }: { article: NewsPage }) {
+export function ArticlePage({ article, more }: { article: NewsPage; more: NewsItem[] }) {
   return (
-    <article className="wrap" style={{ paddingBlock: "36px 88px", maxWidth: 880 }}>
-      <Link href="/news" className="row b" style={{ minHeight: 44, gap: 8, width: "fit-content" }}>
-        <Icon name="back" size={18} />
-        All news
-      </Link>
-      <h1 className="h1" style={{ marginTop: 20 }}>
-        {article.title}
-      </h1>
-      {article.publishedAt && (
-        <p className="mut" style={{ marginTop: 14 }}>
-          {date(String(article.publishedAt))}
-        </p>
-      )}
-      {article.imageUrl && (
-        <div className="shot" style={{ marginTop: 32 }}>
-          <ArticleImage image={article.imageUrl} eager />
+    <div className="wrap art">
+      <article>
+        <div className="art-bar" aria-hidden="true" />
+        <Link href="/news" className="art-back">
+          <Icon name="back" size={18} />
+          All news
+        </Link>
+        <h1 className="disp">{article.title}</h1>
+        {article.summary && <p className="nw-sum">{article.summary}</p>}
+        {article.imageUrl && (
+          <div className="shot">
+            <ArticleImage image={article.imageUrl} eager />
+          </div>
+        )}
+        <div className="art-cols">
+          <div className="art-info">
+            <p className="mut">
+              {article.publishedAt && <span>{date(String(article.publishedAt))}</span>}
+              <span>{article.minutes} min read</span>
+            </p>
+            <ArticleShare title={article.title} />
+          </div>
+          {/* The API removes unsafe HTML before it saves an article. */}
+          <div className="article-prose" dangerouslySetInnerHTML={{ __html: article.body }} />
+          <ArticleProducts
+            text={articleText([article.title, article.summary, article.body].join(" "))}
+          />
         </div>
+      </article>
+      {more.length > 0 && (
+        <section className="art-more">
+          <h2 className="h2">Keep reading</h2>
+          <ArticleCards articles={more} />
+        </section>
       )}
-      {/* The API removes unsafe HTML before it saves an article. */}
-      <div
-        className="article-prose"
-        style={{ marginTop: 36, fontSize: 18 }}
-        dangerouslySetInnerHTML={{ __html: article.body }}
-      />
-    </article>
+    </div>
   );
 }

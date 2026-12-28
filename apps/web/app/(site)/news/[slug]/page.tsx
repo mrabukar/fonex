@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ArticlePage } from "@/components/shop/content/article-page";
-import { loadArticle } from "@/lib/news";
+import { loadArticle, loadNews } from "@/lib/news";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -22,7 +22,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function Page({ params }: Props) {
-  const article = await loadArticle((await params).slug);
+  const [article, news] = await Promise.all([loadArticle((await params).slug), loadNews()]);
   if (!article) notFound();
-  return <ArticlePage article={article} />;
+  const more = (news?.data ?? []).filter((a) => a.slug !== article.slug).slice(0, 3);
+  return <ArticlePage article={article} more={more} />;
 }

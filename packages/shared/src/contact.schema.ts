@@ -8,6 +8,9 @@ export const enquiryTopics = [
   "General question",
 ];
 
+/** What requests from the Partners page are about. */
+export const PARTNERSHIP_TOPIC = "Partnership";
+
 export const contactSchema = z.object({
   name: z.string().trim().min(1, "Add your name").max(80, "Use 80 characters or fewer"),
   phone: phoneField,

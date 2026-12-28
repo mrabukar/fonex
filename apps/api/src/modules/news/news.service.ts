@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import sanitizeHtml from 'sanitize-html';
 import {
   articleText,
+  readingMinutes,
   toPaginatedResult,
   type AdminArticle,
   type AdminArticleList,
@@ -57,6 +58,11 @@ const newsSelect = {
   imageUrl: true,
   publishedAt: true,
 } satisfies Prisma.NewsArticleSelect;
+/** The text is only read to tell how long it takes. */
+const publicSelect = {
+  ...newsSelect,
+  body: true,
+} satisfies Prisma.NewsArticleSelect;
 const rowSelect = {
   ...newsSelect,
   id: true,
@@ -71,6 +77,11 @@ const toNews = <T extends { excerpt: string | null }>({
   excerpt,
   ...row
 }: T) => ({ ...row, summary: excerpt });
+
+const toItem = <T extends { excerpt: string | null; body: string }>({
+  body,
+  ...row
+}: T) => ({ ...toNews(row), minutes: readingMinutes(body) });
 
 const toAdmin = <T extends { excerpt: string | null; status: string }>({
   status,
@@ -93,28 +104,28 @@ export class NewsService {
   }: NewsListQuery): Promise<PaginatedResult<NewsItem>> {
     const where: Prisma.NewsArticleWhereInput = {
       ...VISIBLE,
-      ...(search ? { title: { contains: search, mode: 'insensitive' } } : {}),
+      ...this.contains(search, 'title', 'excerpt', 'body'),
     };
     const [rows, total] = await Promise.all([
       this.prisma.newsArticle.findMany({
         where,
-        select: newsSelect,
+        select: publicSelect,
         orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
       this.prisma.newsArticle.count({ where }),
     ]);
-    return toPaginatedResult(rows.map(toNews), total, page, pageSize);
+    return toPaginatedResult(rows.map(toItem), total, page, pageSize);
   }
 
   async findPublishedBySlug(slug: string): Promise<NewsPage> {
     const row = await this.prisma.newsArticle.findFirst({
       where: { ...VISIBLE, slug },
-      select: { ...newsSelect, body: true },
+      select: publicSelect,
     });
     if (!row) throw this.missing();
-    return toNews(row);
+    return { ...toItem(row), body: row.body };
   }
 
   async findPage({
@@ -123,10 +134,7 @@ export class NewsService {
     page,
     pageSize,
   }: ArticleListQuery): Promise<AdminArticleList> {
-    const contains = { contains: q, mode: 'insensitive' as const };
-    const matches: Prisma.NewsArticleWhereInput = q
-      ? { OR: [{ title: contains }, { excerpt: contains }] }
-      : {};
+    const matches = this.contains(q, 'title', 'excerpt');
     const [rows, published, draft] = await Promise.all([
       this.prisma.newsArticle.findMany({
         where: { ...matches, ...(show === 'all' ? {} : { status: show }) },
@@ -201,6 +209,18 @@ export class NewsService {
     const { imageUrl } = await this.findOne(id);
     await this.prisma.newsArticle.deleteMany({ where: { id } });
     if (imageUrl) await this.photos.discard([imageUrl]);
+  }
+
+  private contains(
+    q: string | undefined,
+    ...fields: ('title' | 'excerpt' | 'body')[]
+  ): Prisma.NewsArticleWhereInput {
+    if (!q) return {};
+    return {
+      OR: fields.map((field) => ({
+        [field]: { contains: q, mode: 'insensitive' },
+      })),
+    };
   }
 
   private fields({ title, summary, body, imageUrl, published }: ArticleInput) {

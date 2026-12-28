@@ -49,6 +49,28 @@ describe('news', () => {
   });
   afterAll(() => t.close());
 
+  it('lets visitors search every word, and says how long to read', async () => {
+    await add({
+      published: true,
+      title: 'Solar lantern',
+      summary: 'Light at night',
+      body: `<p>Rain or shine. ${'word '.repeat(600)}</p>`,
+    });
+    await add({ published: true });
+    await add({ title: 'Night draft' });
+    const search = async (q: string) =>
+      (
+        (await t.stranger().get(`/api/news?search=${q}`).expect(200))
+          .body as PaginatedResult<NewsItem>
+      ).data;
+    const found = await search('NIGHT');
+    expect(found).toMatchObject([{ title: 'Solar lantern', minutes: 3 }]);
+    expect(found[0]).not.toHaveProperty('body');
+    expect(await search('lantern')).toHaveLength(1);
+    expect(await search('shine')).toHaveLength(1);
+    expect(await search('nothing')).toEqual([]);
+  });
+
   it('shows visitors an article only while it is published', async () => {
     const draft = await add();
     expect(draft).toMatchObject({ slug: 'new-earbuds', publishedAt: null });
@@ -64,10 +86,12 @@ describe('news', () => {
         summary: 'They are here',
         imageUrl: null,
         publishedAt: live.publishedAt,
+        minutes: 1,
       },
     ]);
     const page = (await read(live.slug).expect(200)).body as NewsPage;
     expect(page.body).toBe('<p>Come and hear them.</p>');
+    expect(page.minutes).toBe(1);
     expect(page).not.toHaveProperty('id');
 
     await change(draft.id);

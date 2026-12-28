@@ -113,7 +113,7 @@ export function SiteFooter() {
             <h3>Fonex</h3>
             <Link href="/about">About</Link>
             <Link href="/why-fonex">Why Fonex</Link>
-            <Link href="/partnerships">Partnerships</Link>
+            <Link href="/partnerships">Partners</Link>
             <Link href="/news">News</Link>
             <Link href="/track">Track an order</Link>
             <Link href="/contact">Contact</Link>

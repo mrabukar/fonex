@@ -6,11 +6,11 @@ import { ApiError, apiClient, buildQueryString } from "./api-client";
 const PER_PAGE = 12;
 
 /** One page of published articles, newest first. Null when they didn't load. */
-export async function loadNews(page: number): Promise<PaginatedResult<NewsItem> | null> {
+export async function loadNews(page = 1, search = ""): Promise<PaginatedResult<NewsItem> | null> {
   await connection();
   try {
     return await apiClient.get<PaginatedResult<NewsItem>>(
-      `/api/news${buildQueryString({ page, pageSize: PER_PAGE })}`,
+      `/api/news${buildQueryString({ page, pageSize: PER_PAGE, search })}`,
     );
   } catch (err) {
     console.error("The news didn't load", err);

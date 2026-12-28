@@ -19,6 +19,15 @@ export function date(iso: string) {
   }).format(new Date(iso));
 }
 
+/** December 2026 */
+export function month(iso: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: zone,
+  }).format(new Date(iso));
+}
+
 export function dateTime(iso: string) {
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
