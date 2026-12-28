@@ -39,7 +39,11 @@ describe('branches', () => {
   });
   beforeEach(() => t.prisma.branch.deleteMany());
   afterEach(() => jest.restoreAllMocks());
-  afterAll(() => t.close());
+  // Every test file shares one database.
+  afterAll(async () => {
+    await t.prisma.branch.deleteMany();
+    await t.close();
+  });
 
   it('refuses strangers and users who are not admins', async () => {
     const { id } = await add(empty);
