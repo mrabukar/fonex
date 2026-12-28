@@ -1,5 +1,5 @@
-import { Payments } from "@/components/console/payments";
+import { PaymentsReceived } from "@/components/console/payments-received";
 
 export default function Page() {
-  return <Payments />;
+  return <PaymentsReceived />;
 }

@@ -82,7 +82,10 @@ describe('orders in the admin', () => {
     });
     branchId = branch.id;
   });
-  afterEach(() => t.prisma.order.deleteMany());
+  afterEach(async () => {
+    await t.prisma.payment.deleteMany();
+    await t.prisma.order.deleteMany();
+  });
   afterAll(async () => {
     await t.prisma.product.deleteMany();
     await t.prisma.branch.deleteMany();

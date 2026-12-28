@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { optionalText, phoneField, toPhone, trackProof } from "./order.schema";
-import { paymentMethodValues, wallets, walletValues, type Wallet } from "./payment.schema";
+import {
+  paymentMethodValues,
+  wallets,
+  walletValues,
+  type PaymentMethod,
+  type Wallet,
+} from "./payment.schema";
 
 /** Checks that a number belongs to the wallet's company. Returns null when it can't receive money. */
 export function toReceiver(wallet: Wallet, text: string) {
@@ -81,3 +87,46 @@ export const payReceivedSchema = z.object({
 export type PayReceived = z.output<typeof payReceivedSchema>;
 
 export const payRefundSchema = z.object({ reference: optionalText(80) });
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a day");
+
+/** Days are Mogadishu days. `method` on_delivery lists the money taken at the door. */
+export const paymentListQuerySchema = z
+  .object({
+    from: day,
+    to: day,
+    method: z.enum(paymentMethodValues).optional(),
+    /** A branch id, or "delivery" for orders that were delivered. */
+    branch: z.string().min(1).max(60).optional(),
+  })
+  .refine((q) => q.from <= q.to, { path: ["to"], message: "The last day comes after the first" });
+export type PaymentListQuery = z.output<typeof paymentListQuerySchema>;
+
+export type PaymentKind = "received" | "refund" | "door";
+
+export type PaymentRow = {
+  id: string;
+  kind: PaymentKind;
+  method: PaymentMethod;
+  amountCents: number;
+  receiver: string | null;
+  reference: string | null;
+  userName: string;
+  createdAt: Date | string;
+  undoneAt: Date | string | null;
+  undoneBy: string | null;
+  order: { number: string; customerName: string; branchName: string | null; totalCents: number };
+};
+
+export type PaymentTotal = { cents: number; count: number };
+
+export type PaymentList = {
+  rows: PaymentRow[];
+  /** More rows matched than were sent. The totals still count all of them. */
+  more: boolean;
+  /** Undone lines don't count. */
+  wallets: ({ method: Wallet } & PaymentTotal)[];
+  refunds: PaymentTotal;
+  door: PaymentTotal;
+  branches: { id: string; name: string }[];
+};

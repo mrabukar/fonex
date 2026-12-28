@@ -17,7 +17,9 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentsService } from '../payments/payments.service';
 import {
   AdminOrdersService,
+  paymentRow,
   SAVE_OPTIONS,
+  undoPayments,
   type Who,
 } from './admin-orders.service';
 import { OrdersService } from './orders.service';
@@ -143,11 +145,19 @@ export class OrderPaymentsService {
   }
 
   /** Someone from the team saw the money in the shop's account. */
-  received(
+  async received(
     number: string,
     { paidCents, amountCents, reference }: PayReceived,
     who: Who,
   ) {
+    // For the list: the number it went to, when the customer never said.
+    const found = await this.prisma.order.findUnique({
+      where: { number },
+      select: { branchId: true },
+    });
+    const accounts = found
+      ? await this.payments.findForOrder(found.branchId)
+      : new Map<Wallet, { receiver: string }>();
     return this.admin.change(number, null, who, (order) => {
       if (!payHolds(order) && order.payState !== 'part')
         throw new ConflictException('There is no payment to check here.');
@@ -163,6 +173,16 @@ export class OrderPaymentsService {
           paidCents: paid,
           payState: cancelled ? 'refund_due' : enough ? 'paid' : 'part',
           paidAt: enough && !cancelled ? new Date() : null,
+          payments: paymentRow(who, {
+            kind: 'received',
+            method: order.payMethod,
+            amountCents,
+            receiver:
+              order.payTo ??
+              accounts.get(order.payMethod as Wallet)?.receiver ??
+              null,
+            reference,
+          }),
         },
         event: {
           type: 'payment_received',
@@ -196,7 +216,12 @@ export class OrderPaymentsService {
       )
         throw new ConflictException('This payment can’t be undone any more.');
       return {
-        data: { payState: 'checking', paidCents: 0, paidAt: null },
+        data: {
+          payState: 'checking',
+          paidCents: 0,
+          paidAt: null,
+          payments: undoPayments(who, 'received'),
+        },
         event: { type: 'payment_undone', detail: money(order.paidCents) },
       };
     });
@@ -221,7 +246,17 @@ export class OrderPaymentsService {
       if (order.payState !== 'refund_due')
         throw new ConflictException('There is no refund to send here.');
       return {
-        data: { payState: 'refunded', paidAt: null },
+        data: {
+          payState: 'refunded',
+          paidAt: null,
+          payments: paymentRow(who, {
+            kind: 'refund',
+            method: order.payMethod,
+            amountCents: order.paidCents,
+            receiver: order.payFrom,
+            reference,
+          }),
+        },
         event: {
           type: 'payment_refunded',
           detail: withReference(money(order.paidCents), reference),

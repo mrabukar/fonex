@@ -199,7 +199,8 @@ function Form({
   const offered = wallets
     .filter((w) => w.main || (way === "collect" && branch && w.branchIds.includes(branch.id)))
     .map((w) => w.wallet);
-  const ways: PaymentMethod[] = [...offered, "on_delivery"];
+  // A delivery is paid by phone before it goes out.
+  const ways: PaymentMethod[] = way === "collect" ? [...offered, "on_delivery"] : offered;
   const pay = offered.length ? ways.find((w) => w === draft.pay) : "on_delivery";
   const payWith = pay && pay !== "on_delivery" ? methodName(pay) : "";
   const step = draft.step === 3 && !placeChosen ? 2 : draft.step;

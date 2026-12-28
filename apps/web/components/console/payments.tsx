@@ -18,6 +18,7 @@ import { dateTime } from "@/lib/format";
 import { phoneText } from "@/lib/orders";
 import { MoreNav } from "./console-nav";
 import { messageOf } from "./message-of";
+import { PayTabs } from "./payments-received";
 
 const PATH = "/api/admin/payments";
 
@@ -73,6 +74,7 @@ export function Payments() {
           </p>
         </div>
       </div>
+      <PayTabs />
 
       {failed && (
         <div className="row wr" role="alert" style={{ marginBottom: 20 }}>
@@ -90,7 +92,7 @@ export function Payments() {
 
       {data && (
         <>
-          <div className="pays">
+          <div className="pays" style={{ marginTop: 22 }}>
             <section>
               <div className="pay-row">
                 <h2 className="pay-name">

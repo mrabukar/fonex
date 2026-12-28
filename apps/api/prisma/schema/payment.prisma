@@ -52,3 +52,36 @@ model PayAccountChange {
   @@index([createdAt])
   @@map("pay_account_change")
 }
+
+enum PaymentKind {
+  received
+  refund
+  /// Taken at the door when the order arrived.
+  door
+}
+
+/// One amount of money that came in or went back. Never changed, except to mark it undone.
+model Payment {
+  id          String        @id @default(cuid())
+  orderId     String
+  order       Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  kind        PaymentKind
+  /// The wallet it came in with, or on_delivery for money taken at the door.
+  method      PaymentMethod
+  /// US cents. Always more than zero, a refund too.
+  amountCents Int
+  /// The number the money went to: the shop's for a payment, the customer's for a refund.
+  receiver    String?
+  reference   String?
+  /// Who saved it. The name is a copy, so the list stays right after someone leaves.
+  userId      String
+  userName    String
+  createdAt   DateTime      @default(now())
+  /// Saved on the wrong order, or the order went back a step. It no longer counts.
+  undoneAt    DateTime?
+  undoneBy    String?
+
+  @@index([createdAt])
+  @@index([orderId])
+  @@map("payment")
+}

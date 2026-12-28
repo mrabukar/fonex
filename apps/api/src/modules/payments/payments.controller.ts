@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import {
   AllowAnonymous,
@@ -14,7 +15,12 @@ import {
   Session,
   type UserSession,
 } from '@thallesp/nestjs-better-auth';
-import { PayAccountDto, PayActiveDto, PayTestedDto } from './payments.dto';
+import {
+  PayAccountDto,
+  PayActiveDto,
+  PaymentListQueryDto,
+  PayTestedDto,
+} from './payments.dto';
 import { PaymentsService } from './payments.service';
 
 @Controller('shop/wallets')
@@ -37,6 +43,12 @@ export class AdminPaymentsController {
   @Get()
   find() {
     return this.payments.findForAdmin();
+  }
+
+  /** Money that came in and went back, for checking against the phones. */
+  @Get('received')
+  findReceived(@Query() query: PaymentListQueryDto) {
+    return this.payments.findReceived(query);
   }
 
   /** Adds or changes the number of one wallet, for the shop or for one branch. */

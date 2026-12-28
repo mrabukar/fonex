@@ -73,6 +73,7 @@ model Order {
   updatedAt     DateTime      @updatedAt
   items         OrderItem[]
   events        OrderEvent[]
+  payments      Payment[]
 
   @@index([branchId])
   @@index([stage, createdAt])

@@ -9,6 +9,8 @@ import {
   wallets,
   walletValues,
   type AdminPayments,
+  type PaymentList,
+  type PaymentListQuery,
   type PayAccountInput,
   type ShopWallet,
   type Wallet,
@@ -18,6 +20,11 @@ import { phoneText } from '../../email/templates/layout';
 import { PrismaService } from '../../prisma/prisma.service';
 
 type Who = { id: string; name: string };
+
+/** Enough for months of a busy shop. The totals always count everything. */
+const MAX_ROWS = 2000;
+/** Mogadishu is three hours ahead of UTC all year. */
+const startOf = (day: string) => new Date(`${day}T00:00:00+03:00`);
 
 // The development database is far away, so a few round trips can take seconds.
 const SAVE_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
@@ -236,5 +243,85 @@ export class PaymentsService {
     return new ConflictException(
       'Someone else just changed this number. Load the page again.',
     );
+  }
+
+  /** What came in and went back in those days, newest first. */
+  async findReceived({
+    from,
+    to,
+    method,
+    branch,
+  }: PaymentListQuery): Promise<PaymentList> {
+    const end = startOf(to);
+    end.setUTCDate(end.getUTCDate() + 1);
+    const base: Prisma.PaymentWhereInput = {
+      createdAt: { gte: startOf(from), lt: end },
+      ...(branch && {
+        order: { branchId: branch === 'delivery' ? null : branch },
+      }),
+    };
+    // The door has its own line, so the wallet totals never mix with cash.
+    const where: Prisma.PaymentWhereInput = {
+      ...base,
+      ...(method ? { method } : { kind: { not: 'door' } }),
+    };
+    const [rows, sums, branches] = await Promise.all([
+      this.prisma.payment.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: MAX_ROWS + 1,
+        select: {
+          id: true,
+          kind: true,
+          method: true,
+          amountCents: true,
+          receiver: true,
+          reference: true,
+          userName: true,
+          createdAt: true,
+          undoneAt: true,
+          undoneBy: true,
+          order: {
+            select: {
+              number: true,
+              customerName: true,
+              branchName: true,
+              totalCents: true,
+            },
+          },
+        },
+      }),
+      this.prisma.payment.groupBy({
+        by: ['kind', 'method'],
+        where: { ...base, undoneAt: null, ...(method && { method }) },
+        _sum: { amountCents: true },
+        _count: true,
+      }),
+      this.prisma.branch.findMany({
+        where: { orders: { some: {} } },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+    const total = (kind: string, only?: string) =>
+      sums
+        .filter((s) => s.kind === kind && (!only || s.method === only))
+        .reduce(
+          (sum, s) => ({
+            cents: sum.cents + (s._sum.amountCents ?? 0),
+            count: sum.count + s._count,
+          }),
+          { cents: 0, count: 0 },
+        );
+    return {
+      rows: rows.slice(0, MAX_ROWS),
+      more: rows.length > MAX_ROWS,
+      wallets: walletValues
+        .map((wallet) => ({ method: wallet, ...total('received', wallet) }))
+        .filter((w) => w.count > 0),
+      refunds: total('refund'),
+      door: total('door'),
+      branches,
+    };
   }
 }

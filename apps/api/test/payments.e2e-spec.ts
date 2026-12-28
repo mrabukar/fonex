@@ -4,6 +4,7 @@ import type {
   AdminOrderList,
   AdminPayments,
   OrderProblem,
+  PaymentList,
   PlacedOrder,
   ShopWallet,
   TrackedOrder,
@@ -15,6 +16,9 @@ const PATH = '/api/admin/payments';
 const MAIN = '+252772000099';
 const OWN = '+252612000099';
 const PHONE = '061 234 5678';
+const today = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Mogadishu',
+}).format(new Date());
 
 describe('paying with a wallet', () => {
   let t: TestApp;
@@ -133,6 +137,7 @@ describe('paying with a wallet', () => {
   });
   afterEach(async () => {
     jest.restoreAllMocks();
+    await t.prisma.payment.deleteMany();
     await t.prisma.order.deleteMany();
     await t.prisma.payAccountChange.deleteMany();
     await t.prisma.payAccount.deleteMany();
@@ -157,6 +162,9 @@ describe('paying with a wallet', () => {
         await who.put(PATH, {}).expect(status);
         await who.post(`${PATH}/${id}/tested`, {}).expect(status);
         await who.patch(`${PATH}/${id}/active`, {}).expect(status);
+        await who
+          .get(`${PATH}/received?from=${today}&to=${today}`)
+          .expect(status);
       }
     });
 
@@ -429,5 +437,106 @@ describe('paying with a wallet', () => {
     expect(await numbers('checking')).toEqual([checking]);
     expect(await numbers('evc_plus')).toEqual([checking, waiting].sort());
     expect(await numbers('on_delivery')).toEqual([door]);
+  });
+
+  describe('the list of what came in', () => {
+    const list = async (query = '') =>
+      (
+        await t
+          .admin()
+          .get(`${PATH}/received?from=${today}&to=${today}${query}`)
+          .expect(200)
+      ).body as PaymentList;
+    const move = (number: string, from: string, to: string) =>
+      t
+        .admin()
+        .post(`/api/admin/orders/${number}/move`, { from, to })
+        .expect(200);
+
+    it('saves each payment, refund and door payment on its own line', async () => {
+      await ready();
+      const twice = await place();
+      await paid(twice).expect(200);
+      await received(twice, 4000).expect(200);
+      await received(twice, 7900, 4000).expect(200);
+
+      const undone = await place();
+      await received(undone, 11900).expect(200);
+      await admin(undone, 'payment/undo').expect(200);
+
+      const refunded = await place();
+      await received(refunded, 11900).expect(200);
+      await admin(refunded, 'cancel', {
+        from: 'to_confirm',
+        reason: 'Not in stock',
+        refund: 'sent',
+        refundReference: 'R1',
+      }).expect(200);
+
+      const door = await place({ payMethod: undefined });
+      await move(door, 'to_confirm', 'ready');
+      await move(door, 'ready', 'with_driver');
+      await move(door, 'with_driver', 'delivered');
+
+      const all = await list();
+      expect(all.wallets).toEqual([
+        { method: 'evc_plus', cents: 4000 + 7900 + 11900, count: 3 },
+      ]);
+      expect(all.refunds).toEqual({ cents: 11900, count: 1 });
+      expect(all.door).toEqual({ cents: 11900, count: 1 });
+      // The door has its own line, and an undone payment stays in the list without counting.
+      expect(all.rows).toHaveLength(5);
+      expect(all.rows.find((r) => r.order.number === undone)).toMatchObject({
+        kind: 'received',
+        amountCents: 11900,
+        undoneBy: 'admin',
+      });
+      expect(all.rows.find((r) => r.kind === 'refund')).toMatchObject({
+        receiver: null,
+        reference: 'R1',
+        order: { number: refunded },
+      });
+      expect(all.rows.find((r) => r.order.number === twice)).toMatchObject({
+        receiver: MAIN,
+        reference: 'A17',
+        userName: 'admin',
+      });
+
+      const cash = await list('&method=on_delivery');
+      expect(cash.rows).toEqual([
+        expect.objectContaining({ kind: 'door', amountCents: 11900 }),
+      ]);
+      expect(cash.wallets).toEqual([]);
+      expect((await list(`&branch=${branchId}`)).rows).toEqual([]);
+      expect((await list('&branch=delivery')).rows).toHaveLength(5);
+    });
+
+    it('counts only the money still owed at the door', async () => {
+      await ready();
+      const number = await place();
+      // The rest is paid when it arrives.
+      await received(number, 4000).expect(200);
+      await move(number, 'to_confirm', 'ready');
+      await move(number, 'ready', 'with_driver');
+      await move(number, 'with_driver', 'delivered');
+      expect((await list()).door).toEqual({ cents: 7900, count: 1 });
+    });
+
+    it('only lists the days asked for', async () => {
+      await ready();
+      await received(await place(), 11900).expect(200);
+      const yesterday = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Mogadishu',
+      }).format(new Date(Date.now() - 86_400_000));
+      const { body } = await t
+        .admin()
+        .get(`${PATH}/received?from=${yesterday}&to=${yesterday}`)
+        .expect(200);
+      expect((body as PaymentList).rows).toEqual([]);
+      await t
+        .admin()
+        .get(`${PATH}/received?from=${today}&to=${yesterday}`)
+        .expect(400);
+    });
   });
 });

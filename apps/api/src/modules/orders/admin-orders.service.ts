@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type PaymentKind } from '@prisma/client';
 import {
   nextStage,
   orderStageValues,
@@ -57,6 +57,8 @@ const orderSelect = {
 
 const changeSelect = {
   stage: true,
+  payFrom: true,
+  payTo: true,
   deliveryType: true,
   payMethod: true,
   payState: true,
@@ -64,6 +66,23 @@ const changeSelect = {
   totalCents: true,
   paidAt: true,
 } satisfies Prisma.OrderSelect;
+
+/** A line for the payments list, saved with the change that caused it. */
+export const paymentRow = (
+  who: Who,
+  row: Omit<
+    Prisma.PaymentCreateWithoutOrderInput,
+    'userId' | 'userName' | 'createdAt'
+  >,
+) => ({ create: { ...row, userId: who.id, userName: who.name } });
+
+/** Marks earlier lines of one kind as no longer counting. */
+export const undoPayments = (who: Who, kind: PaymentKind) => ({
+  updateMany: {
+    where: { kind, undoneAt: null },
+    data: { undoneAt: new Date(), undoneBy: who.name },
+  },
+});
 
 const withKey = <T extends { number: string }>(order: T) => ({
   ...order,
@@ -147,9 +166,22 @@ export class AdminOrdersService {
         throw new ConflictException(
           'Check the payment first, or change it to pay on delivery.',
         );
+      const due = order.totalCents - order.paidCents;
       return {
         data: {
           stage: to,
+          // Money taken at the door goes on the payments list, and comes off it if this goes back.
+          ...(to === 'delivered' && due > 0
+            ? {
+                payments: paymentRow(who, {
+                  kind: 'door',
+                  method: 'on_delivery',
+                  amountCents: due,
+                }),
+              }
+            : order.stage === 'delivered'
+              ? { payments: undoPayments(who, 'door') }
+              : {}),
           paidAt:
             to === 'delivered'
               ? (order.paidAt ?? new Date())
@@ -201,6 +233,15 @@ export class AdminOrdersService {
           stage: 'cancelled',
           payState: sent ? 'refunded' : 'refund_due',
           paidAt: null,
+          ...(sent && {
+            payments: paymentRow(who, {
+              kind: 'refund',
+              method: order.payMethod,
+              amountCents: order.paidCents,
+              receiver: order.payFrom,
+              reference: refundReference ?? null,
+            }),
+          }),
         },
         event: {
           type: 'cancelled',

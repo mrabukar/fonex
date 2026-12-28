@@ -1,12 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import {
-  methodName,
-  paymentMethodValues,
-  type AdminBranch,
-  type OrderPayFilter,
-} from "@fonex/shared";
+import { methodName, walletValues, type AdminBranch, type OrderPayFilter } from "@fonex/shared";
 import { Icon, type IconName } from "@/components/fx/icon";
 import { useDismiss } from "@/components/fx/use-dismiss";
 
@@ -75,15 +70,12 @@ export function OrderFilter({
 const payChoices: Choice<OrderPayFilter | "">[] = [
   { value: "checking", name: "To check" },
   { value: "refund_due", name: "Refund to send" },
-  ...paymentMethodValues.map((value) => ({
-    value,
-    name: value === "on_delivery" ? "Pay on delivery or pickup" : methodName(value),
-  })),
+  ...walletValues.map((value) => ({ value, name: methodName(value) })),
 ];
 
-type Choice<T extends string> = { value: T; name: string; more?: string };
+export type Choice<T extends string> = { value: T; name: string; more?: string };
 
-function FilterMenu<T extends string>({
+export function FilterMenu<T extends string>({
   label,
   icon,
   value,

@@ -111,6 +111,7 @@ describe('placing an order', () => {
   });
   afterEach(async () => {
     jest.restoreAllMocks();
+    await t.prisma.payment.deleteMany();
     await t.prisma.order.deleteMany();
     await t.prisma.product.deleteMany();
     await t.prisma.branch.deleteMany();
