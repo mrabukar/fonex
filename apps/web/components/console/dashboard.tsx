@@ -1,213 +1,633 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import {
+  cancelReasons,
+  methodName,
+  type Dashboard as Figures,
+  type DashboardActivity,
+  type DashboardFound,
+  type DashboardPeriod,
+  type PaymentMethod,
+} from "@fonex/shared";
 import { Icon } from "@/components/fx/icon";
 import { Pic } from "@/components/fx/pic";
 import { useDismiss } from "@/components/fx/use-dismiss";
-import { date, dateTime, plural, price, weekday } from "@/lib/format";
-import { useHydrated } from "@/lib/mock/create-store";
-import { bestSellers, salesDays } from "@/lib/mock/sales";
-import { lowestPrice, orderTitle, useEnquiries, useOrders, useProducts } from "@/lib/mock/stores";
-import type { OrderStage } from "@/lib/mock/types";
+import { apiClient } from "@/lib/api-client";
+import { date, plural, price, total, weekday } from "@/lib/format";
+import { agoText, phoneText } from "@/lib/orders";
+import { useNow } from "@/lib/use-now";
+import { usePoll } from "@/lib/use-poll";
+import { messageOf } from "./message-of";
 import { SearchBox } from "./search-box";
 
+const PATH = "/api/admin/dashboard";
+const dollars = (cents: number) => cents / 100;
+const money = (cents: number) => total(dollars(cents));
+
+const periods: { value: DashboardPeriod; label: string; before: string }[] = [
+  { value: "today", label: "Today", before: "yesterday at this time" },
+  { value: "7", label: "7 days", before: "the 7 days before" },
+  { value: "30", label: "30 days", before: "the 30 days before" },
+  { value: "month", label: "This month", before: "the same days last month" },
+];
+
+/** Steady colours, so a wallet looks the same every day. */
+const methodColour: Record<PaymentMethod, string> = {
+  evc_plus: "#1a1c74",
+  edahab: "#4a56c9",
+  zaad: "#7f89dc",
+  premier_wallet: "#2f7d6d",
+  card: "#f5a623",
+  on_delivery: "#a9b0cc",
+};
+
 export function Dashboard() {
-  const hydrated = useHydrated();
-  const orders = useOrders();
-  const enquiries = useEnquiries();
-  const products = useProducts();
-  const [month, setMonth] = useState(false);
+  const now = useNow();
+  const [period, setPeriod] = useState<DashboardPeriod>("7");
+  const [figures, setFigures] = useState<Figures | null>(null);
+  const [error, setError] = useState("");
 
-  const at = (stage: OrderStage) => orders.filter((o) => o.stage === stage);
-  const waiting = enquiries.filter((e) => !e.answered);
-  const toConfirm = at("to_confirm");
-  const now = hydrated ? new Date().toISOString() : "";
+  const load = useCallback(() => {
+    apiClient
+      .get<Figures>(`${PATH}?period=${period}`)
+      .then((next) => {
+        setFigures(next);
+        setError("");
+      })
+      .catch((e: unknown) => setError(messageOf(e, "The dashboard couldn’t load.")));
+  }, [period]);
+  usePoll(load);
 
-  const noPrice = products.filter((p) => !p.priceOnRequest && lowestPrice(p) === null);
-  const missing = products.filter(
-    (p) => p.categoryId === "phones" && p.specs.some((s) => !s.value),
-  );
-  const low = products.filter((p) => p.stock === "limited" || p.stock === "out_of_stock");
+  // The figures of the period picked before stay until the new ones arrive.
+  const stale = !figures || figures.period !== period;
+  const named = periods.find((p) => p.value === period)!;
 
   return (
-    <>
-      <div className="ahd">
+    <div className="dsh">
+      <div className="ahd dsh-hd">
         <div>
           <h1 className="h1">Dashboard</h1>
           <p className="mut" style={{ marginTop: 6, minHeight: 23 }}>
-            {now && `${weekday(now, "long")}, ${date(now)}`}
+            {now && `${weekday(now.toISOString(), "long")}, ${date(now.toISOString())}`}
           </p>
         </div>
-        <Finder />
-      </div>
-      <div className="flow">
-        <Count
-          href="/admin/orders?stage=to_confirm"
-          value={toConfirm.length}
-          label="Orders to confirm"
-        />
-        <Count href="/admin/orders?stage=ready" value={at("ready").length} label="Ready to send" />
-        <Count
-          href="/admin/orders?stage=with_driver"
-          value={at("with_driver").length}
-          label="Out for delivery"
-        />
-        <Count href="/admin/enquiries" value={waiting.length} label="Enquiries to answer" />
-      </div>
-
-      <div className="acol dtop">
-        <SalesChart month={month} onMonth={setMonth} />
-        <section className="ablk">
-          <div className="row between">
-            <h2 className="h2">Best sellers</h2>
-            <span className="sm mut">{month ? "Last 30 days" : "Last 7 days"}</span>
-          </div>
-          {[...bestSellers]
-            .sort((a, b) => (month ? b.month - a.month : b.week - a.week))
-            .map((b) => {
-              const p = products.find((x) => x.id === b.productId);
-              if (!p) return null;
-              return (
-                <div
-                  className="ar"
-                  key={p.id}
-                  style={{
-                    gridTemplateColumns: "44px minmax(0,1fr) auto",
-                    gap: 14,
-                    padding: "9px 0",
-                  }}
-                >
-                  <span
-                    className="t"
-                    style={{ background: p.colours[0].tile, width: 44, height: 44 }}
-                  >
-                    <Pic src={p.colours[0].image} />
-                  </span>
-                  <Link href={`/admin/products/${p.id}`} className="nm">
-                    {p.name}
-                  </Link>
-                  <span className="sm mut">{month ? b.month : b.week} sold</span>
-                </div>
-              );
-            })}
-        </section>
-      </div>
-
-      <div className="acol">
-        <div>
-          <section className="ablk">
-            <div className="row between">
-              <h2 className="h2">Call to confirm</h2>
-              <Link href="/admin/orders" className="link sm">
-                All orders
-              </Link>
-            </div>
-            {toConfirm.length === 0 && <p className="mut">Every order is confirmed.</p>}
-            {toConfirm.slice(0, 4).map((o) => (
-              <div
-                className="ar"
-                key={o.id}
-                style={{ gridTemplateColumns: "52px minmax(0,1fr) auto" }}
+        <div className="dsh-tools">
+          <div className="seg2" role="group" aria-label="Period">
+            {periods.map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                className={p.value === period ? "on" : undefined}
+                aria-pressed={p.value === period}
+                onClick={() => setPeriod(p.value)}
               >
-                <span className="t" style={{ background: o.items[0].tile }}>
-                  <Pic src={o.items[0].image} />
-                </span>
-                <div>
-                  <Link href="/admin/orders" className="nm">
-                    {orderTitle(o)}
-                  </Link>
-                  <p className="sm mut">
-                    {o.id}, {dateTime(o.placedAt)}
-                  </p>
-                </div>
-                <a
-                  href={`tel:${o.customer.phone.replace(/[^\d+]/g, "")}`}
-                  className="btn sec2 s"
-                  aria-label={`Call ${o.customer.name}`}
-                >
-                  <Icon name="call" size={17} />
-                  Call
-                </a>
-              </div>
+                {p.label}
+              </button>
             ))}
-          </section>
-          <section className="ablk">
-            <div className="row between">
-              <h2 className="h2">Waiting for an answer</h2>
-              <Link href="/admin/enquiries" className="link sm">
-                All enquiries
-              </Link>
-            </div>
-            {waiting.length === 0 && <p className="mut">Everyone has an answer.</p>}
-            {waiting.slice(0, 4).map((e) => {
-              const p = products.find((x) => x.id === e.productId);
-              return (
-                <div
-                  className="ar"
-                  key={e.id}
-                  style={{ gridTemplateColumns: "52px minmax(0,1fr) auto" }}
-                >
-                  <span className="t" style={{ background: p?.colours[0].tile ?? "#EEF1FB" }}>
-                    <Pic src={p?.colours[0].image ?? "/shop/logo.webp"} />
-                  </span>
-                  <div>
-                    <Link href="/admin/enquiries" className="nm">
-                      {p?.name ?? e.topic}
-                    </Link>
-                    <p className="sm mut">{e.name}</p>
-                  </div>
-                  <Link href="/admin/enquiries" className="btn sec2 s">
-                    Answer
-                  </Link>
-                </div>
-              );
-            })}
+          </div>
+          <Finder />
+        </div>
+      </div>
+
+      {error && (
+        <div className="row wr" role="alert" style={{ marginBottom: 20 }}>
+          <p className="hint e">{error}</p>
+          <button type="button" className="btn sec2 s" onClick={load}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      <Waiting counts={figures?.counts} />
+
+      <div className={stale ? "dsh-body busy" : "dsh-body"} aria-busy={stale}>
+        <Headline figures={figures} before={named.before} />
+
+        <div className="dsh-g2">
+          <SalesChart figures={figures} before={named.before} />
+          <MoneyIn figures={figures} />
+        </div>
+
+        <div className="dsh-g3">
+          <BestSellers figures={figures} />
+          <Places figures={figures} />
+          <Flow figures={figures} />
+        </div>
+
+        <div className="dsh-g3">
+          <ToCall figures={figures} now={now} />
+          <Activity figures={figures} now={now} />
+          <section className="dsh-card">
+            <h2 className="dsh-h">Finish the shop</h2>
+            {figures && <ToFinish todo={figures.todo} />}
           </section>
         </div>
-        <aside>
-          <section className="ablk">
-            <h2 className="h2" style={{ marginBottom: 12 }}>
-              Finish the shop
-            </h2>
-            {noPrice.length + missing.length + low.length === 0 && (
-              <p className="mut">Nothing left to fix.</p>
-            )}
-            <ul>
-              {noPrice.length > 0 && (
-                <Todo
-                  href="/admin/products?filter=no_price"
-                  action={noPrice.length === 1 ? "Add the price" : "Add prices"}
-                >
-                  <b>{plural(noPrice.length, "product")}</b> {noPrice.length === 1 ? "has" : "have"}{" "}
-                  no price
-                </Todo>
-              )}
-              {missing.length > 0 && (
-                <Todo href={`/admin/products/${missing[0].id}`} action="Add details">
-                  <b>{plural(missing.length, "phone")}</b> {missing.length === 1 ? "is" : "are"}{" "}
-                  missing specifications
-                </Todo>
-              )}
-              {low.slice(0, 3).map((p) => (
-                <Todo key={p.id} href="/admin/products?filter=out" action="Check stock">
-                  <b>{p.name}</b> {p.stock === "limited" ? "is running low" : "is out of stock"}
-                </Todo>
-              ))}
-            </ul>
-          </section>
-        </aside>
       </div>
-    </>
+    </div>
   );
 }
 
-function Count({ href, value, label }: { href: string; value: number; label: string }) {
+function Waiting({ counts }: { counts: Figures["counts"] | undefined }) {
+  const items = [
+    {
+      href: "/admin/orders?stage=to_confirm",
+      value: counts?.toConfirm,
+      one: "to confirm",
+      due: true,
+    },
+    {
+      href: "/admin/orders?pay=checking",
+      value: counts?.toCheck,
+      one: "payment to check",
+      many: "payments to check",
+      due: true,
+    },
+    {
+      href: "/admin/orders?pay=refund_due",
+      value: counts?.refundDue,
+      one: "refund to send",
+      many: "refunds to send",
+      due: true,
+    },
+    { href: "/admin/orders?stage=ready", value: counts?.ready, one: "ready to send" },
+    { href: "/admin/orders?stage=with_driver", value: counts?.withDriver, one: "out for delivery" },
+    { href: "/admin/enquiries", value: counts?.enquiries, one: "enquiry", many: "enquiries" },
+  ];
+  const idle = counts && items.every((i) => !i.value);
   return (
-    <Link href={href}>
-      <b>{value}</b>
-      <span className="mut">{label}</span>
-    </Link>
+    <nav className="dsh-now" aria-label="Waiting on you">
+      <span className="dsh-now-l">Waiting on you</span>
+      {idle ? (
+        <span className="dsh-now-calm">Nothing right now. Every order and enquiry is handled.</span>
+      ) : (
+        items.map((i) => (
+          <Link
+            key={i.href}
+            href={i.href}
+            className={i.due && i.value ? "hot" : i.value === 0 ? "zero" : undefined}
+          >
+            <b>{i.value ?? "–"}</b> {i.value === 1 ? i.one : (i.many ?? i.one)}
+          </Link>
+        ))
+      )}
+    </nav>
+  );
+}
+
+type Note = { text: string; tone: "" | "up" | "dn" } | null;
+
+/** "Up 18% on the 7 days before". Empty when there is nothing to compare. */
+function change(now: number, before: number, against: string, unit: "money" | "count"): Note {
+  if (before === 0) return now === 0 ? null : { text: `Nothing ${against}`, tone: "" };
+  const diff = now - before;
+  if (unit === "count") {
+    if (diff === 0) return { text: `Same as ${against}`, tone: "" };
+    return {
+      text: `${diff > 0 ? "Up" : "Down"} ${Math.abs(diff)} on ${against}`,
+      tone: diff > 0 ? "up" : "dn",
+    };
+  }
+  const pct = Math.round((diff / before) * 100);
+  if (pct === 0) return { text: `Same as ${against}`, tone: "" };
+  return {
+    text: `${pct > 0 ? "Up" : "Down"} ${Math.abs(pct)}% on ${against}`,
+    tone: pct > 0 ? "up" : "dn",
+  };
+}
+
+function Headline({ figures, before }: { figures: Figures | null; before: string }) {
+  const f = figures?.figures;
+  const average = f && f.delivered ? f.salesCents / f.delivered : null;
+  const prevAverage = f && f.prevDelivered ? f.prevSalesCents / f.prevDelivered : null;
+  const cells: { label: string; value: string; note: Note; big?: boolean }[] = [
+    {
+      label: "Sales",
+      value: f ? money(f.salesCents) : "–",
+      note: f ? change(f.salesCents, f.prevSalesCents, before, "money") : null,
+      big: true,
+    },
+    {
+      label: "Orders delivered",
+      value: f ? String(f.delivered) : "–",
+      note: f ? change(f.delivered, f.prevDelivered, before, "count") : null,
+    },
+    {
+      label: "Average order",
+      value: average === null ? "–" : money(average),
+      note:
+        average !== null && prevAverage !== null
+          ? change(average, prevAverage, before, "money")
+          : null,
+    },
+    {
+      label: "Cancelled",
+      value: f ? (f.placed ? `${f.cancelled} of ${f.placed}` : "0") : "–",
+      note: f?.topReason ? { text: `Most often: ${f.topReason.toLowerCase()}`, tone: "" } : null,
+    },
+    {
+      label: "Delivery fees",
+      value: f ? money(f.deliveryCents) : "–",
+      note: { text: "Not in sales", tone: "" },
+    },
+  ];
+  return (
+    <section className="dsh-kpi" aria-label="This period">
+      {cells.map((c) => (
+        <div key={c.label} className={c.big ? "big" : undefined}>
+          <span className="mut sm">{c.label}</span>
+          <b>{c.value}</b>
+          <span className={`sm ${c.note?.tone || "mut"}`}>{c.note?.text ?? "\u00a0"}</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Rounds the top of the scale up to something that splits into three even steps. */
+function scaleTop(highest: number) {
+  if (highest <= 0) return 30;
+  const step = 10 ** Math.floor(Math.log10(highest / 3)) / 2;
+  return Math.ceil(highest / 3 / step) * step * 3;
+}
+
+const hour = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Africa/Mogadishu",
+  }).format(new Date(iso));
+const shortDate = (iso: string) => date(iso).replace(/ \d{4}$/, "");
+
+function SalesChart({ figures, before }: { figures: Figures | null; before: string }) {
+  const buckets = figures?.buckets ?? [];
+  const hourly = figures?.hourly ?? false;
+  const many = buckets.length > 7;
+  const top = scaleTop(
+    Math.max(0, ...buckets.flatMap((b) => [dollars(b.salesCents), dollars(b.prevCents)])),
+  );
+  const label = (iso: string, i: number) => {
+    if (hourly) return i % 3 === 0 ? hour(iso) : "";
+    if (!many) return i === buckets.length - 1 ? "Today" : weekday(iso);
+    return i % 7 === 0 ? shortDate(iso) : "";
+  };
+  const when = (iso: string) => (hourly ? `${hour(iso)} today` : date(iso));
+
+  return (
+    <section className="dsh-card">
+      <div className="row between">
+        <h2 className="dsh-h">{hourly ? "Sales by hour" : "Sales by day"}</h2>
+        <span className="sm mut">Delivered orders, items only</span>
+      </div>
+      <div className="dsh-plot">
+        <div className="axis" aria-hidden="true">
+          {[3, 2, 1, 0].map((n) => (
+            <i key={n}>{price((top / 3) * n)}</i>
+          ))}
+        </div>
+        <div className={many ? "cols many" : "cols"}>
+          {buckets.map((b, i) => (
+            <button
+              key={b.at}
+              type="button"
+              className="slot"
+              aria-label={`${when(b.at)}: ${money(b.salesCents)}, ${plural(b.orders, "order")}. Before: ${money(b.prevCents)}`}
+            >
+              <span className="pv" style={{ height: `${(dollars(b.prevCents) / top) * 100}%` }} />
+              <span className="cv" style={{ height: `${(dollars(b.salesCents) / top) * 100}%` }} />
+              <span className="tip">
+                <b>{money(b.salesCents)}</b> {when(b.at)}, {plural(b.orders, "order")}
+                <br />
+                <span>Before: {money(b.prevCents)}</span>
+              </span>
+              <span className="lab">{label(b.at, i)}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="dsh-key">
+        <span className="cv">{hourly ? "Today" : "This period"}</span>
+        <span className="pv">{before[0].toUpperCase() + before.slice(1)}</span>
+      </div>
+    </section>
+  );
+}
+
+function MoneyIn({ figures }: { figures: Figures | null }) {
+  const rows = figures?.moneyIn ?? [];
+  const sum = rows.reduce((s, r) => s + r.cents, 0);
+  const refunds = figures?.refundsCents ?? 0;
+  return (
+    <section className="dsh-card">
+      <div className="row between">
+        <h2 className="dsh-h">Money in</h2>
+        <Link href="/admin/payments" className="link sm">
+          Payments
+        </Link>
+      </div>
+      <p className="dsh-sum">{figures ? money(sum) : "–"}</p>
+      {figures && sum === 0 && <p className="mut sm">No money arrived in this period.</p>}
+      {sum > 0 && (
+        <>
+          <div className="dsh-stack" aria-hidden="true">
+            {rows.map((r) => (
+              <i
+                key={r.method}
+                style={{ width: `${(r.cents / sum) * 100}%`, background: methodColour[r.method] }}
+              />
+            ))}
+          </div>
+          <ul className="dsh-list">
+            {rows.map((r) => (
+              <li key={r.method}>
+                <span className="dot" style={{ background: methodColour[r.method] }} />
+                <span className="grow">
+                  {r.method === "on_delivery" ? "On delivery or pickup" : methodName(r.method)}
+                </span>
+                <span className="sm mut">{Math.round((r.cents / sum) * 100)}%</span>
+                <b>{money(r.cents)}</b>
+              </li>
+            ))}
+            {refunds > 0 && (
+              <li>
+                <span className="dot" style={{ background: "var(--red)" }} />
+                <span className="grow">Refunds sent</span>
+                <b className="neg">−{money(refunds)}</b>
+              </li>
+            )}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+function BestSellers({ figures }: { figures: Figures | null }) {
+  const sales = figures?.figures.salesCents ?? 0;
+  return (
+    <section className="dsh-card">
+      <div className="row between">
+        <h2 className="dsh-h">Best sellers</h2>
+        <span className="sm mut">Share of sales</span>
+      </div>
+      {figures && figures.best.length === 0 && (
+        <p className="mut sm">Nothing delivered in this period.</p>
+      )}
+      <ul className="dsh-list">
+        {figures?.best.map((b) => (
+          <li key={b.productId}>
+            <span className="t" style={{ background: b.tile ?? "#EEF1FB" }}>
+              <Pic src={b.imageUrl || "/shop/logo.webp"} />
+            </span>
+            <span className="grow">
+              <Link href={`/admin/products/${b.productId}`} className="nm2">
+                {b.name}
+              </Link>
+              <span className="sm mut">{b.sold} sold</span>
+              <span className="dsh-meter">
+                <i style={{ width: `${sales ? (b.cents / sales) * 100 : 0}%` }} />
+              </span>
+            </span>
+            <b>{price(dollars(b.cents))}</b>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Places({ figures }: { figures: Figures | null }) {
+  const places = figures?.places ?? [];
+  const most = Math.max(1, ...places.map((p) => p.orders));
+  return (
+    <section className="dsh-card">
+      <div className="row between">
+        <h2 className="dsh-h">Where orders go</h2>
+        <span className="sm mut">Orders placed</span>
+      </div>
+      {figures && places.length === 0 && <p className="mut sm">No orders placed in this period.</p>}
+      <ul className="dsh-list">
+        {places.map((p) => (
+          <li key={`${p.pickup}-${p.name}`}>
+            <span className="grow">
+              <span className="nm2">{p.pickup ? `Pickup at ${p.name}` : p.name}</span>
+              <span className={p.pickup ? "dsh-meter amb" : "dsh-meter"}>
+                <i style={{ width: `${(p.orders / most) * 100}%` }} />
+              </span>
+            </span>
+            <b>{p.orders}</b>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** 25 min, 3 h 10 min, or 2 days. */
+function duration(minutes: number | null | undefined) {
+  if (minutes === null || minutes === undefined) return "–";
+  if (minutes < 60) return `${Math.max(1, Math.round(minutes))} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    const rest = Math.round(minutes % 60);
+    return rest ? `${hours} h ${rest} min` : `${hours} h`;
+  }
+  return plural(Math.round(hours / 24), "day");
+}
+
+function Flow({ figures }: { figures: Figures | null }) {
+  const f = figures?.flow;
+  const steps = [
+    { label: "Placed", value: f?.placed },
+    { label: "Confirmed", value: f?.confirmed, wait: f?.toConfirmMinutes, waitLabel: "to confirm" },
+    { label: "Sent", value: f?.sent, wait: f?.toSendMinutes, waitLabel: "to send" },
+    { label: "Delivered", value: f?.delivered, wait: f?.onRoadMinutes, waitLabel: "on the road" },
+  ];
+  return (
+    <section className="dsh-card">
+      <div className="row between">
+        <h2 className="dsh-h">How orders move</h2>
+        <span className="sm mut">Average time</span>
+      </div>
+      {f && f.placed === 0 ? (
+        <p className="mut sm">No orders placed in this period.</p>
+      ) : (
+        <>
+          <ol className="dsh-flow">
+            {steps.map((s) => (
+              <li key={s.label}>
+                {s.waitLabel && (
+                  <span className="wait">
+                    {duration(s.wait)}
+                    <small>{s.waitLabel}</small>
+                  </span>
+                )}
+                <span className="dsh-step">
+                  <b>{s.value ?? "–"}</b>
+                  <small>{s.label}</small>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="sm mut" style={{ marginTop: 14 }}>
+            Placed to delivered: <b className="ink">{duration(f?.totalMinutes)}</b> on average.
+            Pickups skip Sent.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function ToCall({ figures, now }: { figures: Figures | null; now: Date | null }) {
+  return (
+    <section className="dsh-card">
+      <div className="row between">
+        <h2 className="dsh-h">Call to confirm</h2>
+        <Link href="/admin/orders?stage=to_confirm" className="link sm">
+          All
+        </Link>
+      </div>
+      {figures && figures.toCall.length === 0 && (
+        <p className="mut sm">Nobody is waiting for a call.</p>
+      )}
+      <ul className="dsh-list">
+        {figures?.toCall.map((o) => (
+          <li key={o.number}>
+            <span className="grow">
+              <span className="who">
+                <Link href={`/admin/orders/${o.number}`} className="nm2">
+                  {o.customerName}
+                </Link>
+                {o.paid && (
+                  <span className={o.paid === "paid" ? "tag g" : "tag w"}>
+                    {o.paid === "paid" ? "Paid" : "Part paid"}
+                  </span>
+                )}
+              </span>
+              <span className="sm mut">
+                {o.items > 1 ? plural(o.items, "item") : o.firstItem}, {money(o.totalCents)},{" "}
+                {agoText(o.createdAt, now).replace(/^Just/, "just")}
+              </span>
+            </span>
+            <a
+              href={`tel:${o.customerPhone}`}
+              className="btn pri s"
+              aria-label={`Call ${o.customerName} on ${phoneText(o.customerPhone)}`}
+            >
+              <Icon name="call" size={16} />
+              Call
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** What happened, before and after the order number, which becomes a link. */
+function happened(a: DashboardActivity): [string, string] {
+  const reason = cancelReasons.find((r) => a.detail?.startsWith(r));
+  switch (a.type) {
+    case "placed":
+      return [`${a.who} placed`, ""];
+    case "confirmed":
+      return [`${a.who} confirmed`, ""];
+    case "with_driver":
+      return [`${a.who} sent`, " out"];
+    case "delivered":
+      return [`${a.who} handed over`, ""];
+    case "back":
+      return [`${a.who} moved`, " back a step"];
+    case "no_answer":
+      return [`${a.who} called about`, ": no answer"];
+    case "cancelled":
+      return [`${a.who} cancelled`, reason ? `: ${reason.toLowerCase()}` : ""];
+    case "payment_sent":
+      return [`${a.who} says they paid for`, ""];
+    case "payment_received":
+      return [`${a.who} confirmed the payment for`, ""];
+    case "payment_not_found":
+      return [`${a.who} didn’t find the payment for`, ""];
+    case "payment_undone":
+      return [`${a.who} undid a payment on`, ""];
+    case "payment_changed":
+      return [`${a.who} changed how to pay for`, ""];
+    case "payment_refunded":
+      return [`${a.who} sent a refund for`, ""];
+  }
+}
+
+function Activity({ figures, now }: { figures: Figures | null; now: Date | null }) {
+  const today = now ? date(now.toISOString()) : "";
+  return (
+    <section className="dsh-card">
+      <h2 className="dsh-h">Latest activity</h2>
+      {figures && figures.activity.length === 0 && (
+        <p className="mut sm">Nothing has happened yet.</p>
+      )}
+      <ol className="dsh-feed">
+        {figures?.activity.map((a) => {
+          const [before, after] = happened(a);
+          return (
+            <li key={`${a.at}-${a.type}-${a.number}`}>
+              <time dateTime={a.at}>{date(a.at) === today ? hour(a.at) : shortDate(a.at)}</time>
+              <span>
+                {before}{" "}
+                <Link href={`/admin/orders/${a.number}`} className="link">
+                  {a.number}
+                </Link>
+                {after}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function ToFinish({ todo }: { todo: Figures["todo"] }) {
+  const { noPrice, noSpecs, noPhoto, untested } = todo;
+  if (noPrice + noSpecs.count + noPhoto.count + untested.length === 0)
+    return <p className="mut sm">Nothing left to fix.</p>;
+  return (
+    <ul className="dsh-list">
+      {noPrice > 0 && (
+        <Todo
+          href="/admin/products?filter=no_price"
+          action={noPrice === 1 ? "Add the price" : "Add prices"}
+        >
+          <b>{plural(noPrice, "product")}</b> {noPrice === 1 ? "has" : "have"} no price
+        </Todo>
+      )}
+      {noSpecs.firstId && (
+        <Todo href={`/admin/products/${noSpecs.firstId}`} action="Add details">
+          <b>{plural(noSpecs.count, "phone")}</b> {noSpecs.count === 1 ? "is" : "are"} missing
+          specifications
+        </Todo>
+      )}
+      {noPhoto.firstId && (
+        <Todo
+          href={`/admin/products/${noPhoto.firstId}`}
+          action={noPhoto.count === 1 ? "Add a photo" : "Add photos"}
+        >
+          <b>{plural(noPhoto.count, "product")}</b> {noPhoto.count === 1 ? "has" : "have"} no photo
+        </Todo>
+      )}
+      {untested.map((a) => (
+        <Todo
+          key={`${a.wallet}-${a.branchName ?? ""}`}
+          href="/admin/payments/numbers"
+          action="Test it"
+        >
+          <b>{methodName(a.wallet)}</b>
+          {a.branchName ? ` for ${a.branchName}` : ""} isn’t tested yet
+        </Todo>
+      ))}
+    </ul>
   );
 }
 
@@ -221,8 +641,8 @@ function Todo({
   children: React.ReactNode;
 }) {
   return (
-    <li className="ar" style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>
-      <span>{children}</span>
+    <li>
+      <span className="line">{children}</span>
       <Link href={href} className="link sm">
         {action}
       </Link>
@@ -230,105 +650,42 @@ function Todo({
   );
 }
 
-/** Rounds the top of the scale up to something that splits into three even steps. */
-function scaleTop(highest: number) {
-  const step = 10 ** Math.floor(Math.log10(highest / 3)) / 2;
-  return Math.ceil(highest / 3 / step) * step * 3;
-}
-
-function SalesChart({ month, onMonth }: { month: boolean; onMonth: (month: boolean) => void }) {
-  const days = month ? salesDays : salesDays.slice(-7);
-  const taken = days.reduce((sum, d) => sum + d.taken, 0);
-  const orders = days.reduce((sum, d) => sum + d.orders, 0);
-  const top = scaleTop(Math.max(...days.map((d) => d.taken)));
-
-  return (
-    <section className="ablk">
-      <div className="row between">
-        <h2 className="h2">Sales</h2>
-        <div className="seg2" role="group" aria-label="Period">
-          <button
-            type="button"
-            className={month ? undefined : "on"}
-            aria-pressed={!month}
-            onClick={() => onMonth(false)}
-          >
-            7 days
-          </button>
-          <button
-            type="button"
-            className={month ? "on" : undefined}
-            aria-pressed={month}
-            onClick={() => onMonth(true)}
-          >
-            30 days
-          </button>
-        </div>
-      </div>
-      <div className="row" style={{ gap: 32, margin: "8px 0 18px", alignItems: "flex-end" }}>
-        <div>
-          <p className="sm mut">Taken</p>
-          <p className="disp" style={{ fontSize: 30 }}>
-            {price(taken)}
-          </p>
-        </div>
-        <div>
-          <p className="sm mut">Orders</p>
-          <p className="disp" style={{ fontSize: 30 }}>
-            {orders}
-          </p>
-        </div>
-        <span className="ph sm" style={{ marginLeft: "auto" }}>
-          Sample figures
-        </span>
-      </div>
-      <div className="plot">
-        <div className="axis" aria-hidden="true">
-          {[3, 2, 1, 0].map((n) => (
-            <i key={n}>{price((top / 3) * n)}</i>
-          ))}
-        </div>
-        <div className={month ? "bars many" : "bars"}>
-          {days.map((d, i) => (
-            <button
-              key={d.date}
-              type="button"
-              className="bar"
-              aria-label={`${date(d.date)}: ${price(d.taken)}, ${plural(d.orders, "order")}`}
-            >
-              <span className="col" style={{ height: `${(d.taken / top) * 100}%` }} />
-              <span className="tip">
-                <b>{price(d.taken)}</b> {date(d.date)}, {plural(d.orders, "order")}
-              </span>
-              <span className="lab">
-                {month ? (i % 7 === 0 ? date(d.date).replace(/ \d{4}$/, "") : "") : weekday(d.date)}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function Finder() {
   const [q, setQ] = useState("");
-  const orders = useOrders();
-  const products = useProducts();
+  const [found, setFound] = useState<DashboardFound | null>(null);
   const ref = useDismiss<HTMLDivElement>(q !== "", () => setQ(""));
-  const text = q.trim().toLowerCase();
-  const results = text
-    ? [
-        ...orders
-          .filter((o) =>
-            `${o.id} ${o.customer.name} ${o.customer.phone}`.toLowerCase().includes(text),
-          )
-          .map((o) => ({ href: "/admin/orders", title: o.id, note: o.customer.name })),
-        ...products
-          .filter((p) => p.name.toLowerCase().includes(text))
-          .map((p) => ({ href: `/admin/products/${p.id}`, title: p.name, note: "Product" })),
-      ].slice(0, 6)
-    : [];
+  const text = q.trim();
+
+  useEffect(() => {
+    if (!text) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      apiClient
+        .get<DashboardFound>(`${PATH}/find?q=${encodeURIComponent(text)}`)
+        .then((next) => live && setFound(next))
+        .catch(() => live && setFound({ orders: [], products: [] }));
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [text]);
+
+  const results =
+    text && found
+      ? [
+          ...found.orders.map((o) => ({
+            href: `/admin/orders/${o.number}`,
+            title: o.number,
+            note: o.customerName,
+          })),
+          ...found.products.map((p) => ({
+            href: `/admin/products/${p.id}`,
+            title: p.name,
+            note: "Product",
+          })),
+        ]
+      : [];
 
   return (
     <div className="finder no-m" ref={ref}>
@@ -336,13 +693,14 @@ function Finder() {
         label="Find an order, product or customer"
         value={q}
         onChange={setQ}
-        minWidth={320}
+        minWidth={260}
       />
       {text && (
         <div className="pop">
-          {results.length === 0 && <p className="sm mut">Nothing found.</p>}
+          {!found && <p className="sm mut">Looking…</p>}
+          {found && results.length === 0 && <p className="sm mut">Nothing found.</p>}
           {results.map((r) => (
-            <Link key={r.title} href={r.href}>
+            <Link key={r.href} href={r.href}>
               <span style={{ flex: 1 }}>{r.title}</span>
               <span className="sm mut">{r.note}</span>
             </Link>
