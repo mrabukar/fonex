@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   dialCode,
   dueCents,
@@ -19,7 +20,7 @@ import { WhatsAppLink } from "@/components/shop/whatsapp-link";
 import { FALLBACK_TILE } from "@/lib/cart";
 import { price } from "@/lib/format";
 import { supportPhone } from "@/lib/mock/settings";
-import { changeMethod, payProblem } from "@/lib/pay-order";
+import { changeMethod, checkCard, payProblem, startCard } from "@/lib/pay-order";
 import type { Proof } from "@/lib/track-order";
 import { PaidDialog } from "./paid-dialog";
 
@@ -65,10 +66,8 @@ export function PayNow({
     setBusy(null);
   }
 
-  const others: PaymentMethod[] = [
-    ...order.otherWallets,
-    ...(part ? [] : ["on_delivery" as const]),
-  ];
+  // Paid first, so never switched to paying at the door or the branch here.
+  const others: PaymentMethod[] = order.otherWallets;
 
   return (
     <>
@@ -93,7 +92,9 @@ export function PayNow({
 
         <div className="pay-ticket">
           <div className="ticket">
-            {order.payTo ? (
+            {order.payMethod === "card" ? (
+              <CardTicket order={order} proof={proof} cents={cents} onChange={onChange} />
+            ) : order.payTo ? (
               <Ticket
                 wallet={order.payMethod as Wallet}
                 payTo={order.payTo}
@@ -135,10 +136,8 @@ export function PayNow({
               >
                 {busy === method
                   ? "Changing…"
-                  : method === "on_delivery"
-                    ? order.deliveryType === "collect"
-                      ? "Pay at pickup instead"
-                      : "Pay on delivery instead"
+                  : method === "card"
+                    ? "Pay by card instead"
                     : `Use ${methodName(method)}`}
               </button>
             ))}
@@ -287,6 +286,134 @@ function Ticket({
       <button type="button" className="btn amb full" onClick={onSent}>
         I’ve sent the payment
       </button>
+    </>
+  );
+}
+
+/** Card payments happen on Stripe's page. Only Stripe's answer marks the order paid. */
+function CardTicket({
+  order,
+  proof,
+  cents,
+  onChange,
+}: {
+  order: TrackedOrder;
+  proof: Proof;
+  cents: number;
+  onChange: (order: TrackedOrder) => void;
+}) {
+  // Stripe sends the customer back with ?card=back or ?card=cancelled. Read once.
+  const [back] = useState(useSearchParams().get("card"));
+  const [state, setState] = useState<"idle" | "going" | "checking" | "slow">(
+    back === "back" ? "checking" : "idle",
+  );
+  const [problem, setProblem] = useState("");
+  // The order page makes a new one on each render, and that mustn't restart the checks.
+  const changed = useRef(onChange);
+  useEffect(() => {
+    changed.current = onChange;
+  }, [onChange]);
+
+  useEffect(() => {
+    // So a reload doesn't say "back from Stripe" again.
+    if (back) window.history.replaceState(null, "", `/track?order=${order.number}${location.hash}`);
+  }, [back, order.number]);
+
+  useEffect(() => {
+    if (state !== "checking") return;
+    let tries = 0;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = async () => {
+      try {
+        const next = await checkCard(order.number, proof);
+        if (stopped) return;
+        if (next.payState !== order.payState || next.paidCents !== order.paidCents)
+          return changed.current(next);
+      } catch {
+        // Asked again below.
+      }
+      if (stopped) return;
+      if (++tries >= 6) setState("slow");
+      else timer = setTimeout(ask, 2500);
+    };
+    timer = setTimeout(ask, 0);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [state, order.number, order.payState, order.paidCents, proof]);
+
+  async function pay() {
+    if (state === "going") return;
+    setState("going");
+    setProblem("");
+    try {
+      const { url } = await startCard(order.number, proof);
+      if (url) return window.location.assign(url);
+      onChange(await checkCard(order.number, proof));
+    } catch (err) {
+      setProblem(payProblem(err));
+    }
+    setState("idle");
+  }
+
+  const amount = price(cents / 100);
+  const waiting = state === "checking" || state === "slow";
+  return (
+    <>
+      <div>
+        <h2 className="pay-with">
+          <WalletMark method="card" size={52} />
+          {waiting ? "Checking your card payment" : `Pay ${amount} by card`}
+        </h2>
+        {state === "checking" ? (
+          <p className="mut" role="status">
+            This takes a few seconds. Please don’t pay again.
+          </p>
+        ) : state === "slow" ? (
+          <p className="mut" role="status">
+            The card company hasn’t confirmed it yet. If your card was charged, this page shows it
+            soon. Please don’t pay again, or call{" "}
+            <a href={supportPhone.href} className="link">
+              {supportPhone.label}
+            </a>
+            .
+          </p>
+        ) : (
+          <>
+            {back === "cancelled" && (
+              <p className="heads-up" role="status" style={{ marginTop: 0 }}>
+                Your card wasn’t charged. Try again, or choose another way to pay.
+              </p>
+            )}
+            <p className="mut">
+              Visa or Mastercard, on Stripe’s secure page. Fonex never sees your card number.
+            </p>
+          </>
+        )}
+        {problem && (
+          <p className="heads-up" role="alert">
+            {problem}
+          </p>
+        )}
+      </div>
+      {state === "slow" ? (
+        <button type="button" className="btn sec2 full" onClick={() => setState("checking")}>
+          Check again
+        </button>
+      ) : (
+        !waiting && (
+          <button
+            type="button"
+            className="btn amb full"
+            aria-disabled={state === "going"}
+            onClick={() => void pay()}
+          >
+            {state === "going" ? "Opening the card page…" : `Pay ${amount} by card`}
+          </button>
+        )
+      )}
     </>
   );
 }

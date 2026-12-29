@@ -65,6 +65,10 @@ model Order {
   payFrom       String?
   payTo         String?
   paySentAt     DateTime?
+  /// The Stripe Checkout page made for a card payment. A new one replaces it on each try.
+  cardSession   String?       @unique
+  /// Paid with Stripe's test keys. Never counts as a sale.
+  payTest       Boolean       @default(false)
   /// How often the team called and nobody answered.
   missedCalls   Int           @default(0)
   /// Only for the team. Customers never see it.

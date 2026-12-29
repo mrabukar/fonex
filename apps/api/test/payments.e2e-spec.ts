@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type {
   AdminOrder,
   AdminOrderList,
@@ -10,6 +10,10 @@ import type {
   TrackedOrder,
 } from '@fonex/shared';
 import { EmailService } from '../src/email/email.service';
+import {
+  StripeService,
+  type CardSession,
+} from '../src/modules/payments/stripe.service';
 import { photo, startTestApp, type TestApp } from './test-app';
 
 const PATH = '/api/admin/payments';
@@ -537,6 +541,152 @@ describe('paying with a wallet', () => {
         .admin()
         .get(`${PATH}/received?from=${today}&to=${yesterday}`)
         .expect(400);
+    });
+  });
+
+  describe('by card', () => {
+    const WEBHOOK = 'whsec_only_for_tests';
+    const page = (more: Partial<CardSession> = {}): CardSession => ({
+      id: 'cs_test_1',
+      url: 'https://checkout.stripe.com/c/pay/cs_test_1',
+      status: 'open',
+      payment_status: 'unpaid',
+      amount_total: 11900,
+      currency: 'usd',
+      client_reference_id: null,
+      payment_intent: null,
+      livemode: false,
+      ...more,
+    });
+    const paidPage = (number: string) =>
+      page({
+        status: 'complete',
+        payment_status: 'paid',
+        client_reference_id: number,
+        payment_intent: 'pi_test_1',
+      });
+    let start: jest.SpiedFunction<StripeService['start']>;
+    let find: jest.SpiedFunction<StripeService['find']>;
+    let close: jest.SpiedFunction<StripeService['close']>;
+    const byCard = () => place({ payMethod: 'card' });
+    const card = (number: string) => customer('card', number);
+
+    beforeEach(() => {
+      process.env.STRIPE_SECRET_KEY = 'sk_test_only_for_tests';
+      process.env.STRIPE_WEBHOOK_SECRET = WEBHOOK;
+      const stripe = StripeService.prototype;
+      start = jest.spyOn(stripe, 'start').mockResolvedValue(page());
+      find = jest.spyOn(stripe, 'find').mockResolvedValue(page());
+      close = jest.spyOn(stripe, 'close').mockResolvedValue();
+    });
+    afterEach(() => {
+      delete process.env.STRIPE_SECRET_KEY;
+      delete process.env.STRIPE_WEBHOOK_SECRET;
+    });
+
+    it('is only offered with a Stripe key', async () => {
+      expect(await offered()).toEqual([
+        { wallet: 'card', main: true, branchIds: [] },
+      ]);
+      delete process.env.STRIPE_SECRET_KEY;
+      expect(await offered()).toEqual([]);
+      const problem = (await send({ payMethod: 'card' }).expect(409))
+        .body as OrderProblem;
+      expect(problem.code).toBe('payment_unavailable');
+    });
+
+    it('is only marked paid by Stripe, and only once', async () => {
+      const number = await byCard();
+      const { url } = (await card(number).expect(200)).body as {
+        url: string;
+      };
+      expect(url).toBe(page().url);
+      expect(start).toHaveBeenCalledWith(expect.objectContaining({ number }));
+      const { lines } = start.mock.calls[0][0];
+      expect(lines.reduce((sum, l) => sum + l.unitCents * l.quantity, 0)).toBe(
+        11900,
+      );
+      // Coming back to the page proves nothing, and neither does the team or the customer.
+      await customer('card/check', number).expect(200);
+      expect((await track(number)).payState).toBe('waiting');
+      await paid(number).expect(409);
+      await received(number, 11900).expect(409);
+
+      find.mockResolvedValue(paidPage(number));
+      const back = (await customer('card/check', number).expect(200))
+        .body as TrackedOrder;
+      expect(back.payState).toBe('paid');
+      await customer('card/check', number).expect(200);
+      const order = await get(number);
+      expect(order).toMatchObject({
+        payMethod: 'card',
+        paidCents: 11900,
+        payTest: true,
+      });
+      expect(order.events[0]).toMatchObject({
+        type: 'payment_received',
+        userName: 'Stripe',
+      });
+      expect(
+        await t.prisma.payment.findMany({
+          select: { method: true, amountCents: true, reference: true },
+        }),
+      ).toEqual([
+        { method: 'card', amountCents: 11900, reference: 'pi_test_1' },
+      ]);
+      expect((await card(number).expect(200)).body).toEqual({ url: null });
+      await admin(number, 'payment/undo').expect(409);
+    });
+
+    it('opens the same page again, and closes it when the customer pays another way', async () => {
+      await ready();
+      const number = await byCard();
+      await card(number).expect(200);
+      find.mockResolvedValue(page());
+      await card(number).expect(200);
+      expect(start).toHaveBeenCalledTimes(1);
+      await customer('payment-method', number, { method: 'evc_plus' }).expect(
+        200,
+      );
+      expect(close).toHaveBeenCalledWith('cs_test_1');
+      expect((await track(number)).otherWallets).toEqual(['card']);
+    });
+
+    it('takes the notice Stripe signed, and nothing else', async () => {
+      const number = await byCard();
+      await card(number).expect(200);
+      const body = JSON.stringify({
+        id: 'evt_1',
+        type: 'checkout.session.completed',
+        data: { object: paidPage(number) },
+      });
+      const time = Math.floor(Date.now() / 1000);
+      const signed = (secret: string) =>
+        `t=${time},v1=${createHmac('sha256', secret).update(`${time}.${body}`).digest('hex')}`;
+      const notice = (signature: string) =>
+        t
+          .raw()
+          .post('/api/stripe/events')
+          .set('Content-Type', 'application/json')
+          .set('Stripe-Signature', signature)
+          .send(body);
+      await notice(signed('whsec_someone_else')).expect(400);
+      expect((await get(number)).payState).toBe('waiting');
+      await notice(signed(WEBHOOK)).expect(200);
+      await notice(signed(WEBHOOK)).expect(200);
+      expect(await get(number)).toMatchObject({
+        payState: 'paid',
+        paidCents: 11900,
+      });
+      expect(find).not.toHaveBeenCalled();
+    });
+
+    it('lets the team ask Stripe again', async () => {
+      const number = await byCard();
+      await card(number).expect(200);
+      find.mockResolvedValue(paidPage(number));
+      const { body } = await admin(number, 'payment/card-check').expect(200);
+      expect((body as AdminOrder).payState).toBe('paid');
     });
   });
 });

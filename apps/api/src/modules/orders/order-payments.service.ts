@@ -4,7 +4,6 @@ import {
   dueCents,
   methodName,
   payHolds,
-  wallets,
   type OrderMethod,
   type OrderPaid,
   type PayReceived,
@@ -15,6 +14,7 @@ import { EmailService } from '../../email/email.service';
 import { money } from '../../email/templates/layout';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentsService } from '../payments/payments.service';
+import { StripeService } from '../payments/stripe.service';
 import {
   AdminOrdersService,
   paymentRow,
@@ -24,6 +24,8 @@ import {
 } from './admin-orders.service';
 import { OrdersService } from './orders.service';
 
+const CARD_BY_STRIPE =
+  'Stripe confirms card payments. Use “Check with Stripe” instead.';
 const customer = { userId: 'customer', userName: 'Customer' };
 const withReference = (text: string, reference: string | null) =>
   reference ? `${text}, reference ${reference}` : text;
@@ -39,6 +41,7 @@ export class OrderPaymentsService {
     private readonly admin: AdminOrdersService,
     private readonly payments: PaymentsService,
     private readonly email: EmailService,
+    private readonly stripe: StripeService,
   ) {}
 
   /** The customer says the money is sent. The team still has to find it. */
@@ -50,6 +53,10 @@ export class OrderPaymentsService {
       // Pressed twice, or the team already found it.
       if (order.payState === 'checking' || order.payState === 'paid')
         return null;
+      if (order.payMethod === 'card')
+        throw new ConflictException(
+          'Card payments are confirmed by the card company. Load the page again.',
+        );
       this.assertOpen(order);
       const text = `${money(dueCents(order))} with ${methodName(order.payMethod)}`;
       return {
@@ -87,17 +94,19 @@ export class OrderPaymentsService {
     const { method } = input;
     const { number, branchId } = await this.orders.findMine(input);
     const accounts = await this.payments.findForOrder(branchId);
+    let closing: string | null = null;
     await this.asCustomer(number, (order) => {
       if (method === order.payMethod) return null;
       this.assertOpen(order);
+      if (order.payMethod === 'card') closing = order.cardSession;
       if (method === 'on_delivery') {
         if (order.paidCents)
           throw new ConflictException(
             'Part of this order is already paid. Call us and we’ll sort out the rest.',
           );
-      } else if (!accounts.has(method))
+      } else if (method === 'card' ? !this.stripe.mode : !accounts.has(method))
         throw new ConflictException(
-          `${wallets[method].name} is off at the moment. Choose another way to pay.`,
+          `${methodName(method)} is off at the moment. Choose another way to pay.`,
         );
       return {
         data: {
@@ -112,6 +121,8 @@ export class OrderPaymentsService {
         event: { type: 'payment_changed', detail: methodName(method) },
       };
     });
+    // A Stripe page left open could still be paid.
+    if (closing) await this.stripe.close(closing);
     return this.orders.track(input);
   }
 
@@ -159,6 +170,8 @@ export class OrderPaymentsService {
       ? await this.payments.findForOrder(found.branchId)
       : new Map<Wallet, { receiver: string }>();
     return this.admin.change(number, null, who, (order) => {
+      if (order.payMethod === 'card')
+        throw new ConflictException(CARD_BY_STRIPE);
       if (!payHolds(order) && order.payState !== 'part')
         throw new ConflictException('There is no payment to check here.');
       if (order.stage === 'delivered' || order.paidCents !== paidCents)
@@ -197,6 +210,8 @@ export class OrderPaymentsService {
 
   notFound(number: string, who: Who) {
     return this.admin.change(number, null, who, (order) => {
+      if (order.payMethod === 'card')
+        throw new ConflictException(CARD_BY_STRIPE);
       if (order.payState !== 'checking')
         throw new ConflictException('There is no payment to check here.');
       return {
@@ -209,6 +224,8 @@ export class OrderPaymentsService {
   /** For a payment saved on the wrong order. It has to be checked again. */
   undo(number: string, who: Who) {
     return this.admin.change(number, null, who, (order) => {
+      if (order.payMethod === 'card')
+        throw new ConflictException(CARD_BY_STRIPE);
       if (
         (order.payState !== 'paid' && order.payState !== 'part') ||
         order.stage === 'delivered' ||

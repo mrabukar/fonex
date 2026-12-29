@@ -31,7 +31,8 @@ const LIMITED: Record<string, string> = { place: 'orders', submit: 'messages' };
       errorMessage: (context) =>
         `Too many ${LIMITED[context.getHandler().name] ?? 'tries'} from your connection. Wait 10 minutes, or call us.`,
     }),
-    AuthModule.forRoot({ auth }),
+    // Stripe's notifications are checked against the body exactly as it arrived.
+    AuthModule.forRoot({ auth, bodyParser: { rawBody: true } }),
     PrismaModule,
     ContactModule,
     EnquiriesModule,

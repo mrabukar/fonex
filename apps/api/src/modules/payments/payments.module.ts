@@ -5,10 +5,11 @@ import {
   ShopPaymentsController,
 } from './payments.controller';
 import { PaymentsService } from './payments.service';
+import { StripeService } from './stripe.service';
 
 @Module({
   controllers: [ShopPaymentsController, AdminPaymentsController],
-  providers: [PaymentsService, EmailService],
-  exports: [PaymentsService],
+  providers: [PaymentsService, StripeService, EmailService],
+  exports: [PaymentsService, StripeService],
 })
 export class PaymentsModule {}

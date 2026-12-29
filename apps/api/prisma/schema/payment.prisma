@@ -4,6 +4,7 @@ enum PaymentMethod {
   edahab
   zaad
   premier_wallet
+  card
 }
 
 /// Where the money sent with a wallet is. An order that is paid when it arrives stays at "later".

@@ -16,7 +16,7 @@ export function WalletMark({ method, size = 40 }: { method: PaymentMethod; size?
         <img src={logo} alt="" width={size} height={size} />
       ) : (
         <Icon
-          name={method === "on_delivery" ? "truck" : "phone"}
+          name={method === "on_delivery" ? "truck" : method === "card" ? "card" : "phone"}
           size={Math.round(size * 0.55)}
         />
       )}

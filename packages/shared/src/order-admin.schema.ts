@@ -88,6 +88,8 @@ export type OrderEventType =
 
 export type AdminOrderRow = PlacedOrder & {
   missedCalls: number;
+  /** Paid with Stripe's test keys, so it is no sale. */
+  payTest: boolean;
   /** The secret part of the customer's tracking link. Null when the server can't make one. */
   trackKey: string | null;
 };

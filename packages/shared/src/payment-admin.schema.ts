@@ -4,6 +4,7 @@ import {
   paymentMethodValues,
   wallets,
   walletValues,
+  type OnlineMethod,
   type PaymentMethod,
   type Wallet,
 } from "./payment.schema";
@@ -115,7 +116,13 @@ export type PaymentRow = {
   createdAt: Date | string;
   undoneAt: Date | string | null;
   undoneBy: string | null;
-  order: { number: string; customerName: string; branchName: string | null; totalCents: number };
+  order: {
+    number: string;
+    customerName: string;
+    branchName: string | null;
+    totalCents: number;
+    payTest: boolean;
+  };
 };
 
 export type PaymentTotal = { cents: number; count: number };
@@ -125,7 +132,7 @@ export type PaymentList = {
   /** More rows matched than were sent. The totals still count all of them. */
   more: boolean;
   /** Undone lines don't count. */
-  wallets: ({ method: Wallet } & PaymentTotal)[];
+  wallets: ({ method: OnlineMethod } & PaymentTotal)[];
   refunds: PaymentTotal;
   door: PaymentTotal;
   branches: { id: string; name: string }[];

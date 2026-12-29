@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { AdminOrdersService } from './admin-orders.service';
+import { CardPaymentsService } from './card-payments.service';
 import { OrderPaymentsService } from './order-payments.service';
 import {
   OrderCancelDto,
@@ -27,6 +28,7 @@ export class AdminOrdersController {
   constructor(
     private readonly orders: AdminOrdersService,
     private readonly payments: OrderPaymentsService,
+    private readonly cards: CardPaymentsService,
   ) {}
 
   @Get()
@@ -117,5 +119,12 @@ export class AdminOrdersController {
     @Session() { user }: UserSession,
   ) {
     return this.payments.refunded(number, body.reference, user);
+  }
+
+  /** Asks Stripe again, for a card payment that seems missing. */
+  @Post(':number/payment/card-check')
+  @HttpCode(200)
+  checkCard(@Param('number') number: string) {
+    return this.cards.checkForTeam(number);
   }
 }

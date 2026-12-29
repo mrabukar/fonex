@@ -18,6 +18,7 @@ import {
 import { EmailService } from '../../email/email.service';
 import { phoneText } from '../../email/templates/layout';
 import { PrismaService } from '../../prisma/prisma.service';
+import { StripeService } from './stripe.service';
 
 type Who = { id: string; name: string };
 
@@ -43,6 +44,7 @@ export class PaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
+    private readonly stripe: StripeService,
   ) {}
 
   async findForShoppers(): Promise<ShopWallet[]> {
@@ -50,7 +52,7 @@ export class PaymentsService {
       where: { active: true },
       select: { wallet: true, branchId: true },
     });
-    return walletValues.flatMap((wallet) => {
+    const offered: ShopWallet[] = walletValues.flatMap((wallet) => {
       const own = accounts.filter((a) => a.wallet === wallet);
       if (!own.length) return [];
       return {
@@ -59,6 +61,9 @@ export class PaymentsService {
         branchIds: own.flatMap((a) => a.branchId ?? []),
       };
     });
+    return this.stripe.mode
+      ? [...offered, { wallet: 'card', main: true, branchIds: [] }]
+      : offered;
   }
 
   /**
@@ -287,6 +292,7 @@ export class PaymentsService {
               customerName: true,
               branchName: true,
               totalCents: true,
+              payTest: true,
             },
           },
         },
@@ -316,8 +322,8 @@ export class PaymentsService {
     return {
       rows: rows.slice(0, MAX_ROWS),
       more: rows.length > MAX_ROWS,
-      wallets: walletValues
-        .map((wallet) => ({ method: wallet, ...total('received', wallet) }))
+      wallets: [...walletValues, 'card' as const]
+        .map((method) => ({ method, ...total('received', method) }))
         .filter((w) => w.count > 0),
       refunds: total('refund'),
       door: total('door'),

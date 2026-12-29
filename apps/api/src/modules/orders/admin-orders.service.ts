@@ -30,6 +30,7 @@ export const SAVE_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
 const rowSelect = {
   ...placedOrderSelect,
   missedCalls: true,
+  payTest: true,
 } satisfies Prisma.OrderSelect;
 
 const orderSelect = {

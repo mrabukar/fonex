@@ -70,7 +70,7 @@ export function OrderFilter({
 const payChoices: Choice<OrderPayFilter | "">[] = [
   { value: "checking", name: "To check" },
   { value: "refund_due", name: "Refund to send" },
-  ...walletValues.map((value) => ({ value, name: methodName(value) })),
+  ...[...walletValues, "card" as const].map((value) => ({ value, name: methodName(value) })),
 ];
 
 export type Choice<T extends string> = { value: T; name: string; more?: string };

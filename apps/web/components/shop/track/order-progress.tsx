@@ -2,7 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { dueCents, methodName, payHolds, type TrackedOrder } from "@fonex/shared";
+import {
+  dueCents,
+  methodName,
+  paidWith,
+  payHolds,
+  payWith,
+  type TrackedOrder,
+} from "@fonex/shared";
 import { Icon, type IconName } from "@/components/fx/icon";
 import { mainItem, OrderRing } from "@/components/shop/checkout/order-ring";
 import { PaidDialog } from "@/components/shop/pay/paid-dialog";
@@ -84,11 +91,13 @@ function moment(order: TrackedOrder): Moment {
     case "cancelled":
       return {
         title: "This order was cancelled",
-        text: {
-          refund_due: `We’re sending your ${total(order.paidCents / 100)} back. Call us if it takes more than a day.`,
-          refunded: `We sent your ${total(order.paidCents / 100)} back.`,
-          checking: "You told us you paid, so we’re still looking for the money. Call us about it.",
-        }[order.payState as string] ?? "You paid nothing. Call us if you didn’t expect this.",
+        text:
+          {
+            refund_due: `We’re sending your ${total(order.paidCents / 100)} back. Call us if it takes more than a day.`,
+            refunded: `We sent your ${total(order.paidCents / 100)} back.`,
+            checking:
+              "You told us you paid, so we’re still looking for the money. Call us about it.",
+          }[order.payState as string] ?? "You paid nothing. Call us if you didn’t expect this.",
         reached: 0,
       };
   }
@@ -108,12 +117,13 @@ function stepsOf(
       name: "Payment",
       icon: "phone",
       at: null,
-      note: {
-        waiting: "Waiting for you",
-        checking: "Checking",
-        not_found: "Not found yet",
-        part: `${total(order.paidCents / 100)} received`,
-      }[order.payState as string] ?? "Received",
+      note:
+        {
+          waiting: "Waiting for you",
+          checking: "Checking",
+          not_found: "Not found yet",
+          part: `${total(order.paidCents / 100)} received`,
+        }[order.payState as string] ?? "Received",
     });
   return order.deliveryType === "collect"
     ? [
@@ -230,30 +240,30 @@ export function OrderProgress({
   return (
     <>
       {pay ?? (
-      <section className="track-hero">
-        <OrderRing
-          image={main.imageUrl}
-          tile={main.tile ?? FALLBACK_TILE}
-          reached={reached}
-          closed={done}
-        />
-        <div>
-          <p>Order {order.number}</p>
-          <div role="status">
-            <h1 className="h1" ref={heading} tabIndex={-1} style={{ outline: 0 }}>
-              {title}
-            </h1>
-            <p className="lead">{text}</p>
-            {hours && (
-              <p>
-                {branch?.address && `${branch.address}. `}
-                {hours.text}
-              </p>
-            )}
+        <section className="track-hero">
+          <OrderRing
+            image={main.imageUrl}
+            tile={main.tile ?? FALLBACK_TILE}
+            reached={reached}
+            closed={done}
+          />
+          <div>
+            <p>Order {order.number}</p>
+            <div role="status">
+              <h1 className="h1" ref={heading} tabIndex={-1} style={{ outline: 0 }}>
+                {title}
+              </h1>
+              <p className="lead">{text}</p>
+              {hours && (
+                <p>
+                  {branch?.address && `${branch.address}. `}
+                  {hours.text}
+                </p>
+              )}
+            </div>
+            <div className="row wr">{actions}</div>
           </div>
-          <div className="row wr">{actions}</div>
-        </div>
-      </section>
+        </section>
       )}
       {asking && (
         <PaidDialog
@@ -331,7 +341,7 @@ export function OrderProgress({
         )}
         {order.payState === "part" && !done && (
           <div className="kv">
-            <span className="mut">Paid with {methodName(order.payMethod)}</span>
+            <span className="mut">{paidWith(order.payMethod)}</span>
             <b>{total(order.paidCents / 100)}</b>
           </div>
         )}
@@ -342,11 +352,11 @@ export function OrderProgress({
               : stage === "cancelled"
                 ? "Total"
                 : order.payState === "paid"
-                  ? `Paid with ${methodName(order.payMethod)}`
+                  ? paidWith(order.payMethod)
                   : order.payState === "part"
                     ? "Still to pay"
                     : payHolds(order)
-                      ? `Pay with ${methodName(order.payMethod)}`
+                      ? payWith(order.payMethod)
                       : pickup
                         ? "Pay at pickup"
                         : "Pay on delivery"}

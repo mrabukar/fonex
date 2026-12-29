@@ -84,7 +84,7 @@ const presetChoices: Choice<Preset | "">[] = [
 ];
 
 const methodChoices: Choice<PaymentMethod | "">[] = [
-  ...walletValues.map((value) => ({ value, name: methodName(value) })),
+  ...[...walletValues, "card" as const].map((value) => ({ value, name: methodName(value) })),
   { value: "on_delivery", name: "On delivery or pickup" },
 ];
 
@@ -414,7 +414,10 @@ function Line({ row }: { row: PaymentRow }) {
     <li className={row.undoneAt ? "pl-row undone" : "pl-row"}>
       <span className="pl-time">{timeOf(row.createdAt)}</span>
       <Link href={`/admin/orders/${row.order.number}`} className="pl-order">
-        <b>{row.order.customerName}</b>
+        <b>
+          {row.order.customerName}
+          {row.order.payTest && <span className="tag w pl-test">Test</span>}
+        </b>
         <small>
           {row.order.number}
           {row.order.branchName ? `, ${row.order.branchName} pickup` : ""}

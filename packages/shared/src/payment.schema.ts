@@ -2,8 +2,11 @@
 export const walletValues = ["evc_plus", "edahab", "zaad", "premier_wallet"] as const;
 export type Wallet = (typeof walletValues)[number];
 
-export const paymentMethodValues = ["on_delivery", ...walletValues] as const;
+/** Card is paid on Stripe's own page, and Stripe says when it arrived. */
+export const paymentMethodValues = ["on_delivery", ...walletValues, "card"] as const;
 export type PaymentMethod = (typeof paymentMethodValues)[number];
+/** Paid before the order goes out. */
+export type OnlineMethod = Exclude<PaymentMethod, "on_delivery">;
 
 export const wallets: Record<
   Wallet,
@@ -27,7 +30,16 @@ export const wallets: Record<
 };
 
 export const methodName = (method: PaymentMethod) =>
-  method === "on_delivery" ? "Pay on delivery" : wallets[method].name;
+  method === "on_delivery" ? "Pay on delivery" : method === "card" ? "Card" : wallets[method].name;
+
+/** "Paid with EVC Plus", but "Paid by card". */
+export const paidWith = (method: PaymentMethod) =>
+  method === "card" ? "Paid by card" : `Paid with ${methodName(method)}`;
+export const payWith = (method: PaymentMethod) =>
+  method === "card" ? "Pay by card" : `Pay with ${methodName(method)}`;
+
+export const isWallet = (method: PaymentMethod): method is Wallet =>
+  (walletValues as readonly string[]).includes(method);
 
 /** +252772000043 as 772000043, the way it is typed in a wallet. */
 export const walletNumber = (receiver: string) => receiver.replace(/^\+252/, "");
@@ -71,7 +83,8 @@ export const dueCents = ({ paidCents, totalCents }: Omit<Paying, "payState">) =>
 
 /** What checkout can offer. The numbers stay out until there is an order. */
 export type ShopWallet = {
-  wallet: Wallet;
+  /** Card is offered everywhere, so it is always "main". */
+  wallet: OnlineMethod;
   /** For deliveries, and for branches without their own number. */
   main: boolean;
   branchIds: string[];

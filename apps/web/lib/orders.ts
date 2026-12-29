@@ -1,6 +1,7 @@
 import {
   dueCents,
   methodName,
+  paidWith,
   payHolds,
   type AdminOrder,
   type AdminOrderRow,
@@ -81,7 +82,7 @@ export const placeText = (order: AdminOrderRow) =>
 
 /** Money sent with a wallet, or "" when it is paid at the door. */
 export function payText(order: AdminOrderRow) {
-  const name = methodName(order.payMethod);
+  const name = order.payMethod === "card" ? "card payment" : methodName(order.payMethod);
   if (order.stage === "cancelled" && payHolds(order) && order.payState !== "checking") return "";
   return {
     later: "",
@@ -89,7 +90,7 @@ export function payText(order: AdminOrderRow) {
     checking: `Check ${name}`,
     not_found: `${name} not found`,
     part: order.stage === "delivered" ? "" : `${total(dueCents(order) / 100)} still to pay`,
-    paid: `Paid with ${name}`,
+    paid: paidWith(order.payMethod),
     refund_due: "Refund to send",
     refunded: "Refunded",
   }[order.payState];

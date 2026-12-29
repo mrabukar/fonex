@@ -5,6 +5,7 @@ import {
   type PaymentMethod,
   type PayState,
   type Wallet,
+  type OnlineMethod,
 } from "./payment.schema";
 
 /** The most of one colour and version in an order. */
@@ -190,7 +191,7 @@ export type TrackedOrder = Pick<
   /** The last two digits of the number the customer paid from. */
   payFromEnd: string | null;
   /** The other wallets this order can be paid with. */
-  otherWallets: Wallet[];
+  otherWallets: OnlineMethod[];
 };
 
 /** Why an order was stopped, so checkout can show what to change. */

@@ -18,6 +18,7 @@ import { EmailService } from '../../email/email.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { productInclude, toShopProduct } from '../catalogue/catalogue.mapper';
 import { PaymentsService } from '../payments/payments.service';
+import { StripeService } from '../payments/stripe.service';
 import { newOrderNumber } from './order-number';
 import { isTrackKey } from './track-key';
 
@@ -102,6 +103,7 @@ export class OrdersService {
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
     private readonly payments: PaymentsService,
+    private readonly stripe: StripeService,
   ) {}
 
   /** Prices and fees come from the database. The browser only says what it showed. */
@@ -125,7 +127,14 @@ export class OrdersService {
       });
     const { payMethod } = input;
     const wallet = payMethod === 'on_delivery' ? null : payMethod;
-    if (wallet) {
+    if (wallet === 'card') {
+      if (!this.stripe.mode)
+        throw stop({
+          code: 'payment_unavailable',
+          message:
+            'Card payments are off at the moment. Choose another way to pay.',
+        });
+    } else if (wallet) {
       const branchId = place.deliveryType === 'collect' ? place.branchId : null;
       if (!(await this.payments.findForOrder(branchId)).has(wallet))
         throw stop({
@@ -225,9 +234,10 @@ export class OrdersService {
       deliveredAt: at('delivered', 'delivered'),
       payTo: accounts?.get(order.payMethod as Wallet) ?? null,
       payFromEnd: payFrom?.slice(-2) ?? null,
-      otherWallets: [...(accounts?.keys() ?? [])].filter(
-        (wallet) => wallet !== order.payMethod,
-      ),
+      otherWallets: [
+        ...(accounts?.keys() ?? []),
+        ...(accounts && this.stripe.mode ? (['card'] as const) : []),
+      ].filter((method) => method !== order.payMethod),
     };
   }
 

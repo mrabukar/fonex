@@ -21,7 +21,7 @@ export function LiveTicket({
   /** Changes with the chosen place, but not with each letter of the landmark. */
   placeId: string;
   fee: string;
-  /** The wallet, when one is chosen. */
+  /** "Pay with EVC Plus" or "Pay by card". Empty: paid at the door. */
   payWith: string;
   due: string;
 }) {
@@ -48,7 +48,7 @@ export function LiveTicket({
       </div>
       <div className="tear" />
       <div className="row between">
-        <span className="sm mut">{payWith ? `Pay with ${payWith}` : collect ? "Pay at pickup" : "Pay on delivery"}</span>
+        <span className="sm mut">{payWith || (collect ? "Pay at pickup" : "Pay on delivery")}</span>
         <strong className="disp">{due}</strong>
       </div>
     </div>

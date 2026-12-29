@@ -38,41 +38,55 @@ export function PaymentStep({
   const refund = order.payState === "refund_due";
   const checking = order.payState === "checking";
   const back = order.payFrom ?? order.customerPhone;
+  const card = order.payMethod === "card";
+  const stripe = `https://dashboard.stripe.com/${order.payTest ? "test/" : ""}payments`;
 
-  const { title, text } = refund
-    ? {
-        title: `Send ${money(order.paidCents)} back to ${first}`,
-        text: "The order is cancelled, but the customer paid. Send it yourself, then save it here.",
-      }
-    : checking
+  const { title, text } = card
+    ? refund
       ? {
-          title: `Check the shop’s ${name}`,
-          text: `Open the ${name} account and look for this payment. A screenshot or a message from the customer isn’t proof.`,
+          title: `Refund ${money(order.paidCents)} in Stripe`,
+          text: "The order is cancelled, but the customer paid by card. Refund it in your Stripe account, then save it here.",
         }
-      : order.payState === "not_found"
+      : {
+          title: `Waiting for ${first} to pay by card`,
+          text: `${due} on Stripe’s page. Stripe tells us by itself when it goes through, so there is nothing to check by hand.`,
+        }
+    : refund
+      ? {
+          title: `Send ${money(order.paidCents)} back to ${first}`,
+          text: "The order is cancelled, but the customer paid. Send it yourself, then save it here.",
+        }
+      : checking
         ? {
-            title: `Call ${first} about the payment`,
-            text: `We couldn’t find ${due}, and the customer can see that. Ask what their phone says.`,
+            title: `Check the shop’s ${name}`,
+            text: `Open the ${name} account and look for this payment. A screenshot or a message from the customer isn’t proof.`,
           }
-        : {
-            title: `Waiting for ${first} to pay`,
-            text: `${due} with ${name}. You get an email when the customer says it’s sent.`,
-          };
+        : order.payState === "not_found"
+          ? {
+              title: `Call ${first} about the payment`,
+              text: `We couldn’t find ${due}, and the customer can see that. Ask what their phone says.`,
+            }
+          : {
+              title: `Waiting for ${first} to pay`,
+              text: `${due} with ${name}. You get an email when the customer says it’s sent.`,
+            };
 
-  const facts = refund
-    ? [
-        ["Amount", money(order.paidCents)],
-        ["Send to", phoneText(back)],
-        ["With", name],
-      ]
-    : checking
+  const facts = card
+    ? []
+    : refund
       ? [
-          ["Amount", due],
-          ["From", order.payFrom ? phoneText(order.payFrom) : "Not known"],
-          ["To", order.payTo ? phoneText(order.payTo) : "The shop’s number"],
-          ["Sent", order.paySentAt ? agoText(order.paySentAt, now) : "Not known"],
+          ["Amount", money(order.paidCents)],
+          ["Send to", phoneText(back)],
+          ["With", name],
         ]
-      : [];
+      : checking
+        ? [
+            ["Amount", due],
+            ["From", order.payFrom ? phoneText(order.payFrom) : "Not known"],
+            ["To", order.payTo ? phoneText(order.payTo) : "The shop’s number"],
+            ["Sent", order.paySentAt ? agoText(order.paySentAt, now) : "Not known"],
+          ]
+        : [];
 
   return (
     <>
@@ -92,9 +106,32 @@ export function PaymentStep({
           )}
           <div className="row wr">
             {refund ? (
-              <button type="button" className="btn amb" onClick={() => setAsking("refunded")}>
-                Refund sent
-              </button>
+              <>
+                {card && (
+                  <a href={stripe} target="_blank" rel="noopener noreferrer" className="btn inv">
+                    <Icon name="ext" size={18} />
+                    Open Stripe
+                  </a>
+                )}
+                <button type="button" className="btn amb" onClick={() => setAsking("refunded")}>
+                  Refund sent
+                </button>
+              </>
+            ) : card ? (
+              <>
+                <a href={`tel:${order.customerPhone}`} className="btn amb">
+                  <Icon name="call" size={18} />
+                  {phoneText(order.customerPhone)}
+                </a>
+                <button
+                  type="button"
+                  className="btn inv"
+                  aria-disabled={Boolean(saving)}
+                  onClick={() => void send("card-check")}
+                >
+                  {saving === "card-check" ? "Asking Stripe…" : "Check with Stripe"}
+                </button>
+              </>
             ) : (
               <>
                 {!checking && (
@@ -336,13 +373,20 @@ export function PaymentBox({
             : payState === "checking"
               ? "Check it"
               : "Not paid";
+  // Stripe confirmed a card payment, so only a refund in Stripe takes it back.
   const canUndo =
-    (payState === "paid" || payState === "part") && stage !== "delivered" && stage !== "cancelled";
+    payMethod !== "card" &&
+    (payState === "paid" || payState === "part") &&
+    stage !== "delivered" &&
+    stage !== "cancelled";
   return (
     <section className="abox">
       <div className="row between">
         <h2 className="h3">Payment</h2>
-        <span className={order.paidAt ? "tag g" : refunded ? "tag m" : "tag w"}>{tag}</span>
+        <span className="row" style={{ gap: 6 }}>
+          {order.payTest && <span className="tag w">Test</span>}
+          <span className={order.paidAt ? "tag g" : refunded ? "tag m" : "tag w"}>{tag}</span>
+        </span>
       </div>
       <p className="row" style={{ gap: 10, marginTop: 12 }}>
         <WalletMark method={payMethod} size={30} />

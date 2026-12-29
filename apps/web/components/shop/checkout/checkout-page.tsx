@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   methodName,
+  payWith as payWithText,
   orderSchema,
   wallets as walletInfo,
   type DeliveryRegion,
@@ -25,6 +26,7 @@ import { plural, total } from "@/lib/format";
 import { useHydrated } from "@/lib/mock/create-store";
 import { supportPhone } from "@/lib/mock/settings";
 import { unitCount } from "@/lib/mock/stores";
+import { startCard } from "@/lib/pay-order";
 import { keepTracking } from "@/lib/track-order";
 import { BranchChoice } from "./branch-choice";
 import { DistrictSearch } from "./district-search";
@@ -119,6 +121,14 @@ export function CheckoutPage({
               keepTracking(number, customerPhone);
               clearCart();
               form.clear();
+              if (payMethod === "card")
+                // Straight to Stripe. If that fails, the order page offers it again.
+                return void startCard(number, { phone: customerPhone })
+                  .then(({ url }) => {
+                    if (url) window.location.assign(url);
+                    else router.replace(`/track?order=${number}`);
+                  })
+                  .catch(() => router.replace(`/track?order=${number}`));
               return router.replace(`/track?order=${number}`);
             }
             keepLastOrder(next);
@@ -144,10 +154,12 @@ export function CheckoutPage({
   );
 }
 
-const walletNote = (wallet: Wallet) =>
-  walletInfo[wallet].starts
-    ? `Pay from your ${walletInfo[wallet].company} phone.`
-    : `Pay in the ${walletInfo[wallet].name} app.`;
+const walletNote = (wallet: Wallet | "card") =>
+  wallet === "card"
+    ? "Visa or Mastercard, on Stripe’s secure page."
+    : walletInfo[wallet].starts
+      ? `Pay from your ${walletInfo[wallet].company} phone.`
+      : `Pay in the ${walletInfo[wallet].name} app.`;
 
 function Form({
   regions,
@@ -199,11 +211,13 @@ function Form({
   const offered = wallets
     .filter((w) => w.main || (way === "collect" && branch && w.branchIds.includes(branch.id)))
     .map((w) => w.wallet);
-  // A delivery is paid by phone before it goes out.
-  const ways: PaymentMethod[] = way === "collect" ? [...offered, "on_delivery"] : offered;
+  // Paid first, by phone or card, for delivery and pickup alike.
+  const ways: PaymentMethod[] = offered;
   const pay = offered.length ? ways.find((w) => w === draft.pay) : "on_delivery";
-  const payWith = pay && pay !== "on_delivery" ? methodName(pay) : "";
+  const payWith = pay && pay !== "on_delivery" ? payWithText(pay) : "";
   const step = draft.step === 3 && !placeChosen ? 2 : draft.step;
+  // Never paid at the door or the branch while there is a way to pay first.
+  const payLabel = step === 3 && payWith ? payWith : offered.length ? "To pay" : "";
 
   const subtotal = items.reduce((sum, i) => sum + i.unitCents * i.quantity, 0);
   const fee = step === 1 ? null : way === "collect" ? 0 : (district?.feeCents ?? null);
@@ -369,7 +383,7 @@ function Form({
       place={(step > 1 && placeText) || ""}
       placeId={(way === "collect" ? branch?.id : district?.id) ?? ""}
       fee={fee === null ? "" : feeText(fee)}
-      payWith={step === 3 ? payWith : ""}
+      payWith={payLabel}
       due={money(due)}
     />
   );

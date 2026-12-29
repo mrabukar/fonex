@@ -7571,3 +7571,7 @@ form.pay-panel {
     font-size: 22px;
   }
 }
+.fx .pl-test {
+  margin-left: 8px;
+  vertical-align: 1px;
+}

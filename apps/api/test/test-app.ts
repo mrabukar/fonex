@@ -17,6 +17,9 @@ export type TestApp = Awaited<ReturnType<typeof startTestApp>>;
 export async function startTestApp() {
   if (!process.env.DATABASE_URL?.includes('127.0.0.1'))
     throw new Error('These tests delete data and need the test database');
+  // Never the real Stripe account from .env: the card tests set their own made-up key.
+  process.env.STRIPE_SECRET_KEY = '';
+  process.env.STRIPE_WEBHOOK_SECRET = '';
   const module = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
@@ -65,6 +68,8 @@ export async function startTestApp() {
     admin: () => admin,
     user: () => user,
     stranger: () => as([]),
+    /** For requests that need their own headers. */
+    raw: () => request(app.getHttpServer()),
     close: () => app.close(),
   };
 }

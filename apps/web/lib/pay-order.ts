@@ -13,3 +13,11 @@ export const payProblem = (err: unknown) =>
   err instanceof ApiError && [400, 404, 409, 429].includes(err.status)
     ? err.message
     : "We couldn’t reach Fonex. Check your connection and try again.";
+
+/** Stripe's page for this order. Null when it is paid already. */
+export const startCard = (number: string, proof: Proof) =>
+  apiClient.post<{ url: string | null }>("/api/orders/card", { number, ...proof });
+
+/** Asks Stripe whether the card payment went through. */
+export const checkCard = (number: string, proof: Proof) =>
+  apiClient.post<TrackedOrder>("/api/orders/card/check", { number, ...proof });
