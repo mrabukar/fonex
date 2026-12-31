@@ -1,0 +1,187 @@
+import { createStore } from "./create-store";
+import { sampleCategories, sampleProducts } from "./catalogue";
+import { sampleEnquiries } from "./enquiries";
+import { sampleOrders, sampleShopper } from "./orders";
+import type {
+  CartLine,
+  Category,
+  Enquiry,
+  Order,
+  OrderItem,
+  Product,
+  Review,
+  Shopper,
+} from "./types";
+
+const products = createStore<Product[]>("products", sampleProducts);
+const categories = createStore<Category[]>("categories", sampleCategories);
+const orders = createStore<Order[]>("orders", sampleOrders);
+const enquiries = createStore<Enquiry[]>("enquiries", sampleEnquiries);
+const cart = createStore<CartLine[]>("cart", []);
+const wishlist = createStore<string[]>("wishlist", []);
+// Empty on purpose: no invented reviews.
+const reviews = createStore<Review[]>("reviews", []);
+const shopper = createStore<Shopper>("shopper", sampleShopper);
+
+export const useProducts = products.use;
+export const useCategories = categories.use;
+export const useOrders = orders.use;
+export const useEnquiries = enquiries.use;
+export const useCart = cart.use;
+export const useWishlist = wishlist.use;
+export const useReviews = reviews.use;
+export const useShopper = shopper.use;
+
+/** What shoppers can see: visible products, and only the colours that have a photo. */
+export function useShopProducts(): Product[] {
+  return products
+    .use()
+    .filter((p) => p.visible && p.colours.some((c) => c.image))
+    .map((p) =>
+      p.colours.every((c) => c.image) ? p : { ...p, colours: p.colours.filter((c) => c.image) },
+    );
+}
+
+/* Products */
+
+export function lowestPrice(product: Product): number | null {
+  if (product.priceOnRequest) return null;
+  const prices = product.sizes.map((s) => s.price).filter((p): p is number => p !== null);
+  return prices.length ? Math.min(...prices) : null;
+}
+
+/** Shoppers can add it to the cart: it has a price and it isn't sold out. */
+export function canBuy(product: Product) {
+  return lowestPrice(product) !== null && product.stock !== "out_of_stock";
+}
+
+/* Reviews */
+
+export function addReview(review: Omit<Review, "id" | "at">) {
+  reviews.set((all) => [{ ...review, id: `r${Date.now()}`, at: new Date().toISOString() }, ...all]);
+}
+
+/* Cart and wishlist */
+
+/** The most one cart can hold of a size, across all colours. Pre-orders and uncounted stock have no limit. */
+export function unitLimit(product: Product, sizeLabel: string) {
+  if (product.stock === "pre_order") return Infinity;
+  const size = product.sizes.find((s) => s.label === sizeLabel) ?? product.sizes[0];
+  return size?.units ?? Infinity;
+}
+
+/** Adds as many as stock allows and returns how many that was. */
+export function addToCart(line: Omit<CartLine, "key">): number {
+  const product = products.get().find((p) => p.id === line.productId);
+  if (!product) return 0;
+  const inCart = cart
+    .get()
+    .filter((l) => l.productId === line.productId && l.size === line.size)
+    .reduce((sum, l) => sum + l.quantity, 0);
+  const quantity = Math.max(0, Math.min(line.quantity, unitLimit(product, line.size) - inCart));
+  if (!quantity) return 0;
+
+  const key = [line.productId, line.colour, line.size].join("|");
+  cart.set((lines) =>
+    lines.some((l) => l.key === key)
+      ? lines.map((l) => (l.key === key ? { ...l, quantity: l.quantity + quantity } : l))
+      : [...lines, { ...line, quantity, key }],
+  );
+  return quantity;
+}
+
+export function setCartQuantity(key: string, quantity: number) {
+  cart.set((lines) =>
+    lines.map((l) => (l.key === key ? { ...l, quantity: Math.max(1, quantity) } : l)),
+  );
+}
+
+export function removeFromCart(key: string) {
+  cart.set((lines) => lines.filter((l) => l.key !== key));
+}
+
+export function restoreCartLine(line: CartLine, index: number) {
+  cart.set((lines) => [...lines.slice(0, index), line, ...lines.slice(index)]);
+}
+
+export function toggleWishlist(productId: string) {
+  wishlist.set((ids) =>
+    ids.includes(productId) ? ids.filter((x) => x !== productId) : [...ids, productId],
+  );
+}
+
+export function saveForLater(productId: string) {
+  wishlist.set((ids) => (ids.includes(productId) ? ids : [...ids, productId]));
+}
+
+/**
+ * Cart lines with their product, photo and price. Lines that can no longer be bought are left out,
+ * and quantities are cut to what is in stock. `max` is the most this line can go up to.
+ */
+export function useCartItems(): (OrderItem & {
+  key: string;
+  product: Product;
+  max: number;
+})[] {
+  const lines = cart.use();
+  const all = products.use();
+  const used = new Map<string, number>();
+  const items = lines.flatMap((line) => {
+    const product = all.find((p) => p.id === line.productId && p.visible);
+    if (!product || !canBuy(product)) return [];
+    const colour = product.colours.find((c) => c.name === line.colour) ?? product.colours[0];
+    const size = product.sizes.find((s) => s.label === line.size) ?? product.sizes[0];
+    const stockKey = `${product.id}|${size.label}`;
+    const limit = unitLimit(product, size.label);
+    const taken = used.get(stockKey) ?? 0;
+    const quantity = Math.min(line.quantity, limit - taken);
+    if (quantity < 1) return [];
+    used.set(stockKey, taken + quantity);
+    return [
+      {
+        key: line.key,
+        product,
+        productId: product.id,
+        name: product.name,
+        colour: colour.name,
+        size: size.label,
+        quantity,
+        limit,
+        stockKey,
+        unitPrice: size.price ?? lowestPrice(product) ?? 0,
+        image: colour.image,
+        tile: colour.tile,
+      },
+    ];
+  });
+  return items.map(({ limit, stockKey, ...item }) => ({
+    ...item,
+    max: limit - (used.get(stockKey) ?? 0) + item.quantity,
+  }));
+}
+
+export function itemsTotal(items: Pick<OrderItem, "quantity" | "unitPrice">[]) {
+  return items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0);
+}
+
+export function unitCount(items: Pick<OrderItem, "quantity">[]) {
+  return items.reduce((sum, i) => sum + i.quantity, 0);
+}
+
+/* Orders */
+
+export function orderTotal(order: Order) {
+  return itemsTotal(order.items) + order.delivery.fee;
+}
+
+export function orderTitle(order: Order) {
+  const [first, ...rest] = order.items;
+  if (rest.length) return `${first.name} and ${rest.length} more`;
+  return first.quantity > 1 ? `${first.name}, ${first.quantity} units` : first.name;
+}
+
+/* Shopper */
+
+export function updateShopper(change: Partial<Shopper>) {
+  shopper.set((s) => ({ ...s, ...change }));
+}

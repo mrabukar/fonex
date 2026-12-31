@@ -64,6 +64,12 @@ export class R2Service {
     return { uploadUrl, publicUrl: `${this.publicUrl}/${key}` };
   }
 
+  /** True for an address made by createUploadUrl with this prefix. */
+  isUploadedTo(prefix: string, url: string) {
+    const start = `${this.publicUrl}/${prefix}/`;
+    return url.startsWith(start) && /^[\w-]+\.(jpg|png|webp)$/.test(url.slice(start.length));
+  }
+
   async deleteByPublicUrl(url: string) {
     if (!this.publicUrl || !url.startsWith(`${this.publicUrl}/`)) return;
     const key = url.slice(this.publicUrl.length + 1);

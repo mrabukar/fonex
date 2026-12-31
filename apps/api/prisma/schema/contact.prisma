@@ -1,13 +1,18 @@
 model ContactSubmission {
-  id        String   @id @default(cuid())
-  name      String
-  phone     String?
-  email     String
-  interest  String
-  message   String
-  productId String?
-  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
-  createdAt DateTime @default(now())
+  id             String    @id @default(cuid())
+  name           String
+  phone          String?
+  email          String?
+  interest       String
+  message        String
+  productId      String?
+  product        Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+  createdAt      DateTime  @default(now())
+  /// Empty until someone in the team marks it as answered.
+  answeredAt     DateTime?
+  answeredById   String?
+  /// Copied, so it stays right when the account changes.
+  answeredByName String?
 
   @@index([productId])
 }

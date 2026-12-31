@@ -20,9 +20,39 @@ model HomepageSlide {
 }
 
 model HomepageSettings {
-  id         String   @id
-  autoplayMs Int      @default(3000)
-  updatedAt  DateTime @updatedAt
+  id             String   @id
+  autoplayMs     Int      @default(3000)
+  /// Empty means the standard headline.
+  headline       String?
+  /// Sections staff switched off.
+  hiddenSections String[] @default([])
+  updatedAt      DateTime @updatedAt
 
   @@map("homepage_settings")
+}
+
+enum HomepagePlace {
+  banner
+  featured
+}
+
+/// A product staff chose for the homepage. HomepageSlide holds the old site's banners.
+model HomepagePick {
+  id        String         @id @default(cuid())
+  place     HomepagePlace
+  position  Int
+  productId String
+  product   Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// Banner only, like the fields below.
+  colourId  String?
+  colour    ProductColour? @relation(fields: [colourId], references: [id], onDelete: SetNull)
+  line      String?
+  theme     String?
+  startsAt  DateTime?
+  endsAt    DateTime?
+
+  @@unique([place, productId])
+  @@index([productId])
+  @@index([colourId])
+  @@map("homepage_pick")
 }

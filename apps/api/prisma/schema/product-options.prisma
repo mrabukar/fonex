@@ -1,0 +1,68 @@
+model ProductColour {
+  id            String           @id @default(cuid())
+  productId     String
+  product       Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name          String
+  /// Any CSS background, so two-tone colours work too.
+  swatch        String
+  /// Background behind the photo.
+  tile          String?
+  position      Int              @default(0)
+  images        ProductImage[]
+  variants      ProductVariant[]
+  homepagePicks HomepagePick[]
+
+  @@unique([productId, name])
+  @@unique([id, productId])
+  @@map("product_colour")
+}
+
+model ProductImage {
+  id       String        @id @default(cuid())
+  colourId String
+  colour   ProductColour @relation(fields: [colourId], references: [id], onDelete: Cascade)
+  url      String
+  position Int           @default(0)
+
+  @@index([colourId])
+  @@map("product_image")
+}
+
+// The migrations also check that prices and costs are above zero and that an old price is higher than the price.
+model ProductSize {
+  id            String           @id @default(cuid())
+  productId     String
+  product       Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// Empty when the product has one size.
+  label         String           @default("")
+  /// US cents. Empty means the price is on request.
+  priceCents    Int?
+  /// US cents. Shown crossed out.
+  oldPriceCents Int?
+  /// US cents. What the team pays for one. Never sent to shoppers.
+  costCents     Int?
+  position      Int              @default(0)
+  variants      ProductVariant[]
+
+  @@unique([productId, label])
+  @@unique([id, productId])
+  @@map("product_size")
+}
+
+/// One colour in one size. Holding productId here lets the database refuse a colour and size from different products.
+model ProductVariant {
+  id         String        @id @default(cuid())
+  productId  String
+  product    Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  colourId   String
+  colour     ProductColour @relation(fields: [colourId, productId], references: [id, productId], onDelete: Cascade)
+  sizeId     String
+  size       ProductSize   @relation(fields: [sizeId, productId], references: [id, productId], onDelete: Cascade)
+  available  Boolean       @default(true)
+  orderItems OrderItem[]
+
+  @@unique([colourId, sizeId])
+  @@index([productId])
+  @@index([sizeId])
+  @@map("product_variant")
+}

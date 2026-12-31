@@ -2,6 +2,10 @@ model Category {
   id        String    @id @default(cuid())
   name      String
   slug      String    @unique
+  position  Int       @default(0)
+  imageUrl  String?
+  /// Background behind the photo.
+  tile      String?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   products  Product[]

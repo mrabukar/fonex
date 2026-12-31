@@ -1,10 +1,15 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ZodValidationPipe } from 'nestjs-zod';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: false,
+  });
+  // nginx runs on the same machine and passes on the visitor's real address.
+  app.set('trust proxy', 'loopback');
   app.setGlobalPrefix('api');
   const webOrigins = (process.env.WEB_ORIGIN ?? 'http://localhost:3000')
     .split(',')
