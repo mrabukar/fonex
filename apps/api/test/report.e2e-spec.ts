@@ -125,6 +125,7 @@ describe('the report and cost prices', () => {
     });
   });
   afterEach(async () => {
+    await t.prisma.payment.deleteMany();
     await t.prisma.order.deleteMany();
     await t.prisma.product.deleteMany();
   });
@@ -256,6 +257,352 @@ describe('the report and cost prices', () => {
     expect(hours.flat().reduce((sum, n) => sum + n)).toBe(2);
     expect(hours[5][0]).toBe(1);
     expect(hours[0][5]).toBe(1);
+  });
+
+  it('tells new customers from the ones who came back', async () => {
+    const amina = { customerPhone: '+252610000001', customerName: 'Amina' };
+    const cali = { customerPhone: '+252610000002', customerName: 'Cali' };
+    const hodan = { customerPhone: '+252610000003', customerName: 'Hodan' };
+    // Amina bought long before, Cali only had an order cancelled, Hodan is new and bought twice.
+    await order([at('2025-03-01')], [[speaker, 1, null]], amina);
+    await order([at('2026-11-05')], [[phone, 1, null]], amina);
+    await order([], [[phone, 1, null]], { ...cali, stage: 'cancelled' });
+    await order([at('2026-11-06')], [[speaker, 1, null]], cali);
+    await order([at('2026-11-07')], [[phone, 1, null]], hodan);
+    await order([at('2026-11-08')], [[phone, 1, null]], {
+      ...hodan,
+      customerName: 'Hodan Nuur',
+      createdAt: at('2026-11-08', '09:00'),
+    });
+    // October only, and a test payment.
+    await order([at('2026-10-08')], [[phone, 1, null]], {
+      customerPhone: '+252610000004',
+    });
+    await order([at('2026-11-08')], [[phone, 1, null]], {
+      customerPhone: '+252610000005',
+      payTest: true,
+    });
+    const { customers } = await report();
+    expect(customers).toMatchObject({
+      fresh: 2,
+      back: 1,
+      freshCents: 2 * 11900 + 4000,
+      backCents: 11900,
+      before: 1,
+    });
+    expect(
+      customers.top.map((p) => [p.name, p.orders, p.salesCents, p.fresh]),
+    ).toEqual([
+      ['Hodan Nuur', 2, 23800, true],
+      ['Amina', 1, 11900, false],
+      ['Cali', 1, 4000, true],
+    ]);
+  });
+
+  it('names customers who bought twice but went quiet', async () => {
+    const ago = (days: number) =>
+      new Date(Date.now() - days * 24 * 60 * 60 * 1000 - 60_000);
+    const buy = (customerPhone: string, days: number, change: object = {}) =>
+      order([ago(days)], [[phone, 1, null]], {
+        customerPhone,
+        customerName: customerPhone,
+        createdAt: ago(days),
+        ...change,
+      });
+    await buy('+252610000001', 200);
+    await order([ago(74)], [[speaker, 1, null]], {
+      customerPhone: '+252610000001',
+      customerName: 'Faarax',
+      createdAt: ago(74),
+    });
+    // Bought once, bought lately, and has an order on its way.
+    await buy('+252610000002', 90);
+    await buy('+252610000003', 90);
+    await buy('+252610000003', 59);
+    for (const days of [90, 80]) await buy('+252610000004', days);
+    await order([], [[phone, 1, null]], {
+      customerPhone: '+252610000004',
+      createdAt: ago(1),
+    });
+    // A new order that was cancelled doesn't make someone active.
+    for (const days of [90, 61]) await buy('+252610000005', days);
+    await buy('+252610000005', 1, { stage: 'cancelled' });
+
+    const { quiet } = (await report()).customers;
+    expect(quiet.count).toBe(2);
+    expect(quiet.top).toEqual([
+      expect.objectContaining({
+        phone: '+252610000005',
+        orders: 2,
+        salesCents: 23800,
+        days: 61,
+      }),
+      {
+        name: 'Faarax',
+        phone: '+252610000001',
+        orders: 2,
+        salesCents: 15900,
+        days: 74,
+        lastItem: 'Speaker',
+      },
+    ]);
+  });
+
+  it('adds up regions and districts, with their cancelled orders', async () => {
+    const hodan = { region: 'Banaadir', district: 'Hodan' };
+    const heliwaa = { region: 'Banaadir', district: 'Heliwaa' };
+    await order([at('2026-11-05')], [[phone, 1, null]], hodan);
+    await order([at('2026-11-06')], [[speaker, 1, null]], heliwaa);
+    await order([at('2026-11-06')], [[speaker, 1, null]]);
+    await order([at('2026-10-06')], [[phone, 2, null]], hodan);
+    // Only October, so it isn't in the list.
+    await order([at('2026-10-06')], [[phone, 1, null]], {
+      region: 'Awdal',
+      district: 'Borama',
+    });
+    // A pickup is not a region.
+    await order([at('2026-11-06')], [[phone, 1, null]], {
+      deliveryType: 'collect',
+      region: null,
+      district: null,
+      branchId,
+      branchName: 'MS2',
+      deliveryCents: 0,
+    });
+    const cancel = (day: Date, to: object) =>
+      order([], [[phone, 1, null]], {
+        stage: 'cancelled',
+        events: {
+          create: {
+            type: 'cancelled',
+            userId: 'team',
+            userName: 'Team',
+            createdAt: day,
+          },
+        },
+        ...to,
+      });
+    await cancel(at('2026-11-30', '23:59'), hodan);
+    await cancel(at('2026-12-01', '00:00'), hodan);
+    await cancel(at('2026-11-09'), { region: 'Gedo', district: 'Luuq' });
+
+    const { regions } = await report();
+    expect(
+      regions.map(({ districts, ...r }) => [r, districts.map((d) => d.name)]),
+    ).toEqual([
+      [
+        {
+          name: 'Banaadir',
+          orders: 2,
+          salesCents: 15900,
+          prevCents: 23800,
+          deliveryCents: 600,
+          cancelled: 1,
+        },
+        ['Hodan', 'Heliwaa'],
+      ],
+      [expect.objectContaining({ name: 'Bay', orders: 1 }), ['Baydhabo']],
+      [
+        expect.objectContaining({ name: 'Gedo', orders: 0, cancelled: 1 }),
+        ['Luuq'],
+      ],
+    ]);
+  });
+
+  it('adds up the money by the day it came in, and by number', async () => {
+    const pay = (day: Date, change: object = {}) => ({
+      kind: 'received' as const,
+      method: 'evc_plus' as const,
+      amountCents: 12200,
+      receiver: '+252772000043',
+      userId: 'team',
+      userName: 'Team',
+      createdAt: day,
+      ...change,
+    });
+    const paid = (payments: object[], change: object = {}) =>
+      order([], [[phone, 1, null]], {
+        payments: { create: payments },
+        ...change,
+      });
+    await t.prisma.payAccount.create({
+      data: {
+        wallet: 'evc_plus',
+        receiver: '+252772000043',
+        holderName: 'Fonex',
+      },
+    });
+    // The first and last minute count. An older number, a card and the door each get a row.
+    await paid([pay(at('2026-11-01', '00:00'))], {
+      stage: 'ready',
+      payState: 'paid',
+      paidCents: 12200,
+    });
+    await paid([
+      pay(at('2026-11-30', '23:59'), { amountCents: 5000 }),
+      pay(at('2026-11-03'), { receiver: '+252612222222', amountCents: 1000 }),
+      pay(at('2026-11-03'), {
+        kind: 'door',
+        method: 'on_delivery',
+        receiver: null,
+        amountCents: 700,
+      }),
+    ]);
+    // Sent back, undone, a test payment, and the months around it.
+    await paid(
+      [
+        pay(at('2026-11-04')),
+        pay(at('2026-11-05'), { kind: 'refund', receiver: '+252610000001' }),
+      ],
+      { stage: 'cancelled', payState: 'refunded', paidCents: 12200 },
+    );
+    await paid([pay(at('2026-11-04'), { undoneAt: at('2026-11-05') })], {
+      payState: 'checking',
+      paidCents: 2200,
+    });
+    await paid([pay(at('2026-11-04'))], { payTest: true, payState: 'paid' });
+    await paid(
+      [pay(at('2026-10-31', '23:59')), pay(at('2026-12-01', '00:00'))],
+      {
+        stage: 'cancelled',
+        payState: 'refund_due',
+        paidCents: 12200,
+      },
+    );
+
+    const { money } = await report();
+    await t.prisma.payAccount.deleteMany();
+    expect(money).toEqual({
+      inCents: 2 * 12200 + 5000 + 1000 + 700,
+      prevInCents: 12200,
+      refundCents: 12200,
+      refunds: 1,
+      accounts: [
+        {
+          method: 'evc_plus',
+          receiver: '+252772000043',
+          owners: ['Main number'],
+          payments: 3,
+          cents: 2 * 12200 + 5000,
+        },
+        {
+          method: 'evc_plus',
+          receiver: '+252612222222',
+          owners: [],
+          payments: 1,
+          cents: 1000,
+        },
+        {
+          method: 'on_delivery',
+          receiver: null,
+          owners: [],
+          payments: 1,
+          cents: 700,
+        },
+      ],
+      toCheck: { count: 1, cents: 10000 },
+      toRefund: { count: 1, cents: 12200 },
+      notSent: { count: 2, cents: 14400 },
+    });
+  });
+
+  it('shows how fast the work went, why orders were cancelled, and by whom', async () => {
+    const step = (
+      type: string,
+      createdAt: Date,
+      who = 'Asha',
+      detail: string | null = null,
+    ) => ({ type, createdAt, userId: who, userName: who, detail });
+    const worked = (events: object[], change: object = {}) =>
+      order([], [[phone, 1, null]], {
+        stage: 'delivered',
+        createdAt: at('2026-11-05', '08:00'),
+        events: { create: events },
+        ...change,
+      });
+    await worked([
+      step('confirmed', at('2026-11-05', '09:00')),
+      step('with_driver', at('2026-11-05', '11:00')),
+      step('no_answer', at('2026-11-05', '08:30')),
+      step('no_answer', at('2026-11-05', '08:45')),
+      step('delivered', at('2026-11-05', '11:30'), 'Yuusuf'),
+      // Sent back and handed over again: one order, and the last time counts.
+      step('delivered', at('2026-11-05', '12:00'), 'Yuusuf'),
+    ]);
+    await worked([
+      step('confirmed', at('2026-11-05', '10:00')),
+      step('delivered', at('2026-11-05', '18:00')),
+    ]);
+    await worked(
+      [
+        step('confirmed', at('2026-10-05', '08:30')),
+        step('delivered', at('2026-10-05', '09:00')),
+      ],
+      { createdAt: at('2026-10-05', '08:00') },
+    );
+    const cancel = (detail: string, day = at('2026-11-06')) =>
+      worked([step('cancelled', day, 'Yuusuf', detail)], {
+        stage: 'cancelled',
+      });
+    await cancel('Didn’t answer');
+    await cancel('Didn’t answer. $122 sent back, reference 12');
+    await cancel('Not in stock');
+    await cancel('Not in stock', at('2026-12-01', '00:00'));
+    // Customers and Stripe aren't in the team.
+    await worked([step('payment_received', at('2026-11-06'), 'stripe')], {
+      stage: 'ready',
+    });
+    const message = { name: 'Cali', interest: 'Phones', message: 'Hello' };
+    const createdAt = at('2026-11-07', '08:00');
+    await t.prisma.contactSubmission.createMany({
+      data: [
+        { ...message, createdAt },
+        {
+          ...message,
+          createdAt,
+          answeredAt: at('2026-11-07', '09:30'),
+          answeredById: 'Asha',
+          answeredByName: 'Asha Cali',
+        },
+      ],
+    });
+
+    const { work } = await report();
+    await t.prisma.contactSubmission.deleteMany();
+    expect(work).toEqual({
+      speed: { toConfirm: 90, toSend: 120, onRoad: 60, total: 420 },
+      prevSpeed: { toConfirm: 30, toSend: null, onRoad: null, total: 60 },
+      cancelled: {
+        count: 3,
+        cents: 3 * 11900,
+        reasons: [
+          { reason: 'Didn’t answer', count: 2, cents: 23800 },
+          { reason: 'Not in stock', count: 1, cents: 11900 },
+        ],
+      },
+      missedCalls: 2,
+      messages: { received: 2, answered: 1, minutes: 90 },
+      team: [
+        {
+          name: 'Asha Cali',
+          confirmed: 2,
+          handedOver: 1,
+          cancelled: 0,
+          payments: 0,
+          calls: 2,
+          messages: 1,
+        },
+        {
+          name: 'Yuusuf',
+          confirmed: 0,
+          handedOver: 1,
+          cancelled: 3,
+          payments: 0,
+          calls: 0,
+          messages: 0,
+        },
+      ],
+    });
   });
 
   it('keeps the cost for the team, and saves it with each order', async () => {

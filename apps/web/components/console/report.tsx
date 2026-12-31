@@ -17,9 +17,9 @@ import { Icon, type IconName } from "@/components/fx/icon";
 import { Overlay } from "@/components/fx/overlay";
 import { Pic } from "@/components/fx/pic";
 import { apiClient } from "@/lib/api-client";
-import { centsText } from "@/lib/catalogue";
 import { downloadCsv } from "@/lib/download-csv";
 import { plural, price } from "@/lib/format";
+import { phoneText } from "@/lib/orders";
 import { scaleTop } from "./dashboard";
 import { messageOf } from "./message-of";
 import {
@@ -34,6 +34,11 @@ import {
   type PeriodKind,
   type Range,
 } from "./report-period";
+import { Change, change, Heading, money, None, Row } from "./report-parts";
+import { Customers } from "./report-customers";
+import { accountName, accountOf, Money } from "./report-money";
+import { Operations, speedSteps, teamParts } from "./report-work";
+import { Places } from "./report-places";
 import { Tabs } from "./tabs";
 import { Stat, Tile, type Tone, Waves } from "./tile";
 
@@ -45,20 +50,49 @@ const kinds: { value: PeriodKind; label: string }[] = [
   { value: "pick", label: "Own dates" },
 ];
 
-const money = (cents: number) => (cents < 0 ? `−${centsText(-cents)}` : centsText(cents));
-const share = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
-/** Null when there was nothing to compare with. */
-const change = (now: number, before: number) =>
-  before ? Math.round(((now - before) / before) * 100) : null;
 const margin = (r: { profitCents: number; coveredCents: number }) =>
   r.coveredCents ? r.profitCents / r.coveredCents : null;
 
-/** What goes in a download. Cost and profit are only added when asked for. */
-type Parts = { summary: boolean; sales: boolean; products: boolean; profit: boolean };
+type Tab = "overview" | "customers" | "places" | "money" | "work";
+const tabs: { value: Tab; label: string }[] = [
+  { value: "overview", label: "Overview" },
+  { value: "customers", label: "Customers" },
+  { value: "places", label: "Places" },
+  { value: "money", label: "Money" },
+  { value: "work", label: "Operations" },
+];
+
+/** What goes in a download. Profit, and the names of people, are only added when asked for. */
+type Parts = {
+  summary: boolean;
+  sales: boolean;
+  products: boolean;
+  profit: boolean;
+  customers: boolean;
+  names: boolean;
+  places: boolean;
+  money: boolean;
+  work: boolean;
+};
+const onScreen = (tab: Tab): Parts => {
+  const overview = tab === "overview";
+  return {
+    summary: overview,
+    sales: overview,
+    products: overview,
+    profit: overview,
+    customers: tab === "customers",
+    names: true,
+    places: tab === "places",
+    money: tab === "money",
+    work: tab === "work",
+  };
+};
 
 export function Report() {
   const [kind, setKind] = useState<PeriodKind>("month");
   const [range, setRange] = useState<Range>(() => periodOf("month", today()));
+  const [tab, setTab] = useState<Tab>("overview");
   const [report, setReport] = useState<Figures | null>(null);
   const [error, setError] = useState("");
   const [choosing, setChoosing] = useState(false);
@@ -106,7 +140,7 @@ export function Report() {
 
   // The report picked before stays until the new one arrives.
   const stale = !report || report.from !== range.from || report.to !== range.to;
-  const show = printing ?? { summary: true, sales: true, products: true, profit: true };
+  const show = printing ?? onScreen(tab);
 
   return (
     <div className={printing ? "rpt on-paper" : "rpt"}>
@@ -121,6 +155,24 @@ export function Report() {
           <Icon name="download" size={18} />
           Download
         </button>
+      </div>
+
+      <div className="atab rpt-tabs" role="group" aria-label="Part of the report">
+        {tabs.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            className={t.value === tab ? "on" : undefined}
+            aria-pressed={t.value === tab}
+            onClick={(e) => {
+              setTab(t.value);
+              // On a phone the last tabs are partly off the screen.
+              e.currentTarget.scrollIntoView({ block: "nearest", inline: "center" });
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
       <div className="rpt-tools">
@@ -160,7 +212,7 @@ export function Report() {
 
       {report && (
         <div className={stale ? "rpt-body busy" : "rpt-body"} aria-busy={stale}>
-          <Top report={report} />
+          {tab === "overview" && <Top report={report} />}
           <div className="rpt-paper">
             <Cover report={report} full={show.summary} profit={show.profit} />
             {show.sales && <PaperChart report={report} />}
@@ -192,9 +244,26 @@ export function Report() {
           {show.products && (
             <Products report={report} profit={show.profit} paper={Boolean(printing)} />
           )}
+          {show.customers && (
+            <Customers report={report} names={show.names} paper={Boolean(printing)} />
+          )}
+          {show.places && <Places report={report} paper={Boolean(printing)} />}
+          {show.money && <Money report={report} paper={Boolean(printing)} />}
+          {show.work && (
+            <Operations
+              work={report.work}
+              delivered={report.figures.delivered}
+              names={show.names}
+            />
+          )}
           <p className="sm mut rpt-foot">
-            Sales are items from orders that were delivered or picked up, on the day they were
-            handed over. Delivery fees, cancelled orders and test payments are left out.
+            {(show.summary || show.sales || show.products || show.customers || show.places) &&
+              "Sales are items from orders that were delivered or picked up, on the day they were handed over. Delivery fees, cancelled orders and test payments are left out."}
+            {show.money &&
+              " Money counts on the day it arrived and includes delivery fees, so it is not the same as sales. Test payments are left out."}
+            {show.work &&
+              " Times are from the orders handed over in this period. A pickup has no driver, so it only counts for the first step and the whole order."}
+            {show.customers && " One phone number counts as one customer."}
             {show.profit && " Profit is before rent, salaries and other costs."}
           </p>
         </div>
@@ -490,18 +559,6 @@ function Num({
   );
 }
 
-function Change({ now, before }: { now: number; before: number }) {
-  const pct = change(now, before);
-  if (pct === null) return now ? "None in the period before" : "None in either period";
-  if (pct === 0) return "Same as before";
-  return (
-    <span className={pct > 0 ? "rpt-up" : "rpt-dn"}>
-      <Icon name={pct > 0 ? "up" : "downArrow"} size={14} strokeWidth={2.6} />
-      {Math.abs(pct)}% {pct > 0 ? "more" : "less"}
-    </span>
-  );
-}
-
 type Bar = { from: string; to: string; cents: number; orders: number };
 
 function barsOf(days: ReportDay[], by: "day" | "week" | "month" | "30 days") {
@@ -619,24 +676,6 @@ function SalesChart({ report }: { report: Figures }) {
         </>
       )}
     </>
-  );
-}
-
-/** A card's title, with its icon on a screen. */
-function Heading({
-  icon,
-  tone,
-  children,
-}: {
-  icon: IconName;
-  tone: Tone;
-  children: React.ReactNode;
-}) {
-  return (
-    <h2 className="dsh-h rpt-h">
-      <Tile icon={icon} tone={tone} />
-      {children}
-    </h2>
   );
 }
 
@@ -761,36 +800,6 @@ function Groups({
     </section>
   );
 }
-
-function Row({
-  name,
-  note,
-  cents,
-  sum,
-}: {
-  name: string;
-  note: string;
-  cents: number;
-  sum: number;
-}) {
-  return (
-    <li>
-      <span className="nm">
-        <b>{name}</b> <span className="sm mut rpt-note">{note}</span>
-      </span>
-      <span className="amt">
-        <b>{money(cents)}</b> <span className="sm mut">{share(cents, sum)}%</span>
-      </span>
-      <span className="dsh-meter">
-        <i style={{ width: `${sum ? (cents / sum) * 100 : 0}%` }} />
-      </span>
-    </li>
-  );
-}
-
-const None = ({ children }: { children: React.ReactNode }) => (
-  <p className="mut rpt-none">{children}</p>
-);
 
 /** How many products show before "Show all". */
 const FIRST = 10;
@@ -981,8 +990,12 @@ function ProductRow({ p, profit, paper }: { p: ReportProduct; profit: boolean; p
 
 const partNames = [
   { key: "summary", name: "Summary", what: "The story and the main figures" },
-  { key: "sales", name: "Sales", what: "The chart, busy times, categories, brands and pickup" },
-  { key: "products", name: "Products", what: "Every product that sold, and those that didn’t" },
+  { key: "sales", name: "Sales", what: "Chart, busy times, categories and brands" },
+  { key: "products", name: "Products", what: "Those that sold, and those that didn’t" },
+  { key: "customers", name: "Customers", what: "How many are new or came back" },
+  { key: "places", name: "Places", what: "Regions, districts and pickups" },
+  { key: "money", name: "Money", what: "What came in, went back or is still open" },
+  { key: "work", name: "Operations", what: "Order times and cancelled orders" },
 ] as const;
 
 function DownloadDialog({
@@ -999,11 +1012,21 @@ function DownloadDialog({
     sales: true,
     products: true,
     profit: false,
+    customers: true,
+    names: false,
+    places: true,
+    money: true,
+    work: true,
   });
   const chosen = partNames.filter((p) => parts[p.key]).length;
   // Profit isn't in the sales part.
   const canAddProfit = parts.summary || parts.products;
-  const wanted = { ...parts, profit: parts.profit && canAddProfit };
+  const canAddNames = parts.customers || parts.work;
+  const wanted = {
+    ...parts,
+    profit: parts.profit && canAddProfit,
+    names: parts.names && canAddNames,
+  };
   const tick = (key: keyof Parts, name: string, what: string, disabled = false) => (
     <label key={key} className="rpt-tick">
       <input
@@ -1029,13 +1052,19 @@ function DownloadDialog({
       <p className="mut" style={{ margin: "4px 0 14px" }}>
         {periodText(report)}. Choose what goes in.
       </p>
-      {partNames.map((p) => tick(p.key, p.name, p.what))}
+      <div className="rpt-parts">{partNames.map((p) => tick(p.key, p.name, p.what))}</div>
       <div className="rpt-private">
         {tick(
           "profit",
           "Include cost and profit",
           "Leave this off when you share it outside your team",
           !canAddProfit,
+        )}
+        {tick(
+          "names",
+          "Include names and phone numbers",
+          "Your best customers, the ones to message, and your team",
+          !canAddNames,
         )}
       </div>
       <div className="rpt-get">
@@ -1122,6 +1151,107 @@ function csvRows(report: Figures, parts: Parts) {
       ],
       ...report.hours.map((row, d) => [reportWeekdays[d], ...row]),
     );
+  }
+  if (parts.customers) {
+    const { fresh, back, freshCents, backCents, before, top, quiet } = report.customers;
+    rows.push(
+      [],
+      ["Customers", "This period", "Sales"],
+      ["New", fresh, freshCents / 100],
+      ["Came back", back, backCents / 100],
+      ["In the period before", before],
+    );
+    if (parts.names)
+      rows.push(
+        [],
+        ["Best customers", "Phone", "Orders", "Sales", "New"],
+        ...top.map((p) => [
+          p.name,
+          phoneText(p.phone),
+          p.orders,
+          p.salesCents / 100,
+          p.fresh ? "Yes" : "No",
+        ]),
+        [],
+        [
+          "Worth a message, today",
+          "Phone",
+          "Orders in all",
+          "Sales in all",
+          "Last bought",
+          "Days ago",
+        ],
+        ...quiet.top.map((p) => [
+          p.name,
+          phoneText(p.phone),
+          p.orders,
+          p.salesCents / 100,
+          p.lastItem,
+          p.days,
+        ]),
+      );
+  }
+  if (parts.places) {
+    rows.push(
+      [],
+      ["Region", "District", "Orders", "Cancelled", "Sales", "Sales before", "Delivery fees"],
+      ...report.regions.flatMap((r) =>
+        r.districts.map((d) => [
+          r.name,
+          d.name,
+          d.orders,
+          d.cancelled,
+          d.salesCents / 100,
+          d.prevCents / 100,
+          d.deliveryCents / 100,
+        ]),
+      ),
+      [],
+      ["Pickup at", "Orders", "Sales"],
+      ...report.ways.filter((w) => w.pickup).map((w) => [w.name, w.orders, w.salesCents / 100]),
+    );
+  }
+  if (parts.money) {
+    const { inCents, prevInCents, refundCents, refunds, accounts, ...open } = report.money;
+    rows.push(
+      [],
+      ["Money", "This period", "Period before"],
+      ["Received", inCents / 100, prevInCents / 100],
+      ["Sent back", refundCents / 100],
+      ["Refunds", refunds],
+      [],
+      ["Received by", "Number", "Payments", "Amount"],
+      ...accounts.map((a) => [accountName(a), accountOf(a), a.payments, a.cents / 100]),
+      [],
+      ["Still open today", "Orders", "Amount"],
+      ["Payments to check", open.toCheck.count, open.toCheck.cents / 100],
+      ["Refunds to send", open.toRefund.count, open.toRefund.cents / 100],
+      ["Paid, not handed over yet", open.notSent.count, open.notSent.cents / 100],
+    );
+  }
+  if (parts.work) {
+    const { speed, prevSpeed, cancelled, messages, missedCalls, team } = report.work;
+    const rounded = (minutes: number | null) => (minutes === null ? "" : Math.round(minutes));
+    rows.push(
+      [],
+      ["Usual time in minutes", "This period", "Period before"],
+      ...speedSteps.map((s) => [s.name, rounded(speed[s.key]), rounded(prevSpeed[s.key])]),
+      [],
+      ["Cancelled", "Orders", "Worth"],
+      ...cancelled.reasons.map((r) => [r.reason, r.count, r.cents / 100]),
+      ["All", cancelled.count, cancelled.cents / 100],
+      [],
+      ["Messages received", messages.received],
+      ["Messages answered", messages.answered],
+      ["Usual minutes to answer", rounded(messages.minutes)],
+      ["Calls nobody answered", missedCalls],
+    );
+    if (parts.names)
+      rows.push(
+        [],
+        ["Team", ...teamParts.map((p) => p.name)],
+        ...team.map((t) => [t.name, ...teamParts.map((p) => t[p.key])]),
+      );
   }
   if (parts.products) {
     rows.push(

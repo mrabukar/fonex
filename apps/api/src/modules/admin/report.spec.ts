@@ -1,4 +1,5 @@
 import { reportQuerySchema, reportStory, type Report } from '@fonex/shared';
+import { middle } from './report-work';
 import { periodBefore } from './report.service';
 
 describe('the period a report is compared with', () => {
@@ -23,6 +24,12 @@ describe('the period a report is compared with', () => {
   ])('%s', (_, from, to, prevFrom, prevTo) => {
     expect(periodBefore(from, to)).toEqual({ from: prevFrom, to: prevTo });
   });
+});
+
+it('takes the middle, so one slow order changes little', () => {
+  expect(middle([])).toBeNull();
+  expect(middle([30, 10_000, 20])).toBe(30);
+  expect(middle([40, 20])).toBe(30);
 });
 
 it('refuses days that are the wrong way round, too far apart or not days', () => {
@@ -71,6 +78,34 @@ describe('the report in words', () => {
     ways: [],
     products: [],
     unsold: [],
+    customers: {
+      fresh: 0,
+      back: 0,
+      freshCents: 0,
+      backCents: 0,
+      before: 0,
+      top: [],
+      quiet: { count: 0, top: [] },
+    },
+    regions: [],
+    money: {
+      inCents: 0,
+      prevInCents: 0,
+      refundCents: 0,
+      refunds: 0,
+      accounts: [],
+      toCheck: { count: 0, cents: 0 },
+      toRefund: { count: 0, cents: 0 },
+      notSent: { count: 0, cents: 0 },
+    },
+    work: {
+      speed: { toConfirm: null, toSend: null, onRoad: null, total: null },
+      prevSpeed: { toConfirm: null, toSend: null, onRoad: null, total: null },
+      cancelled: { count: 0, cents: 0, reasons: [] },
+      missedCalls: 0,
+      messages: { received: 0, answered: 0, minutes: null },
+      team: [],
+    },
     ...change,
   });
   const sales = (salesCents: number, prevSalesCents: number, delivered = 1) =>

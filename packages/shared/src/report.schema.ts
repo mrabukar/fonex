@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PaymentMethod } from "./payment.schema";
 
 const day = z.iso.date("Choose a day");
 const DAY = 24 * 60 * 60 * 1000;
@@ -40,6 +41,38 @@ export type ReportProduct = ReportGroup & {
   needsCost: boolean;
 };
 
+/** One phone number is one customer. */
+export type ReportCustomer = {
+  name: string;
+  phone: string;
+  orders: number;
+  salesCents: number;
+};
+
+/** Without an order for this many days, a customer who bought twice is worth a message. */
+export const QUIET_DAYS = 60;
+
+export type ReportPlace = {
+  name: string;
+  /** Delivered in the period. */
+  orders: number;
+  salesCents: number;
+  prevCents: number;
+  deliveryCents: number;
+  /** Cancelled in the period. */
+  cancelled: number;
+};
+
+export type ReportSum = { count: number; cents: number };
+
+/** In minutes. Null when no order took that step. */
+export type ReportSpeed = {
+  toConfirm: number | null;
+  toSend: number | null;
+  onRoad: number | null;
+  total: number | null;
+};
+
 export type Report = {
   from: string;
   to: string;
@@ -69,6 +102,66 @@ export type Report = {
   products: ReportProduct[];
   /** In the shop now, but nothing was sold in the period. */
   unsold: { id: string; name: string }[];
+  /** Who received an order. New means they had never received one before the period. */
+  customers: {
+    fresh: number;
+    back: number;
+    freshCents: number;
+    backCents: number;
+    /** How many there were in the period before. */
+    before: number;
+    /** The ten who spent the most. */
+    top: (ReportCustomer & { fresh: boolean })[];
+    /** Bought twice or more, but not lately. As it is today, whatever the period. */
+    quiet: {
+      count: number;
+      /** The twenty who spent the most, over all their orders. */
+      top: (ReportCustomer & { days: number; lastItem: string })[];
+    };
+  };
+  /** Where orders were delivered to. Pickups are in `ways`. */
+  regions: (ReportPlace & { districts: ReportPlace[] })[];
+  /** Counted on the day the money came in, with delivery fees. So it differs from sales. */
+  money: {
+    inCents: number;
+    prevInCents: number;
+    refundCents: number;
+    refunds: number;
+    /** One row for each number that received money. The most first. */
+    accounts: {
+      method: PaymentMethod;
+      /** Null for money taken at the door, or when nobody knew the number. */
+      receiver: string | null;
+      /** The branches that use this number today. Empty for a number that was replaced. */
+      owners: string[];
+      payments: number;
+      cents: number;
+    }[];
+    /** These three are as they are today, whatever the period. */
+    toCheck: ReportSum;
+    toRefund: ReportSum;
+    /** Paid, but not handed over yet. */
+    notSent: ReportSum;
+  };
+  work: {
+    /** The middle order of those handed over in the period. */
+    speed: ReportSpeed;
+    prevSpeed: ReportSpeed;
+    cancelled: ReportSum & { reasons: (ReportSum & { reason: string })[] };
+    missedCalls: number;
+    /** Received in the period, and how many of those are answered by now. */
+    messages: { received: number; answered: number; minutes: number | null };
+    /** By name, so it isn't a ranking. */
+    team: {
+      name: string;
+      confirmed: number;
+      handedOver: number;
+      cancelled: number;
+      payments: number;
+      calls: number;
+      messages: number;
+    }[];
+  };
 };
 
 export const reportWeekdays = [

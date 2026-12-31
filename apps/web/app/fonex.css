@@ -9343,6 +9343,152 @@ form.pay-panel {
 .fx .rpt-bars .dsh-meter i {
   background: #6b54e0;
 }
+.fx .rpt-tabs {
+  margin-bottom: 18px;
+}
+.fx .rpt-tabs button.on {
+  color: #4a2fd0;
+  border-color: #4a2fd0;
+}
+.fx .rpt-places .rpt-note {
+  display: block;
+  white-space: normal;
+  font-weight: 400;
+}
+.fx .rpt-bars .press {
+  display: block;
+  padding: 0;
+}
+.fx .rpt-bars .press button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 14px;
+  width: calc(100% + 24px);
+  margin-inline: -12px;
+  padding: 10px 12px 12px;
+  border-radius: 12px;
+  text-align: left;
+}
+.fx .rpt-bars .press button:hover {
+  background: var(--mist);
+}
+.fx .rpt-bars .press button.on {
+  background: #efecfd;
+}
+.fx .rpt-where {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: 32px;
+}
+.fx .rpt-where .dsb-map {
+  height: 350px;
+}
+.fx .rpt-where .dsb-map .land {
+  fill: #e9e6fb;
+}
+.fx .rpt-where .dsb-map circle,
+.fx .rpt-where .dsb-map .most circle {
+  fill: #6b54e0;
+}
+.fx .rpt-where .dsb-map .on circle {
+  fill: #22157d;
+}
+.fx .rpt .dsh-card:is(.rpt-regions, .rpt-quiet, .rpt-wide) {
+  height: auto;
+  margin-bottom: 18px;
+}
+.fx .rpt-big {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.fx .rpt-big > b {
+  font:
+    600 30px/1.35 var(--font-sora),
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.03em;
+}
+.fx .rpt-speed {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 14px;
+}
+.fx .rpt-speed > div {
+  padding: 4px 16px 4px 20px;
+  border-left: 1px solid var(--line);
+}
+.fx .rpt-speed > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.fx .rpt-speed dt {
+  font-size: 14px;
+  color: var(--text-2);
+}
+.fx .rpt-speed dd > * {
+  display: block;
+  font-size: 13.5px;
+}
+.fx .rpt-speed dd > b {
+  font:
+    600 24px/1.5 var(--font-sora),
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.02em;
+}
+.fx .rpt-team {
+  margin-top: 12px;
+}
+.fx .rpt-team .none {
+  color: var(--text-3);
+}
+.fx .rpt-split {
+  display: flex;
+  gap: 3px;
+  height: 26px;
+  margin: 12px 0 8px;
+}
+.fx .rpt-split i {
+  min-width: 8px;
+  border-radius: 7px;
+}
+.fx :is(.rpt-split, .rpt-mix) .back {
+  background: #6b54e0;
+}
+.fx :is(.rpt-split, .rpt-mix) .new {
+  background: #f2a93b;
+}
+.fx .rpt-mix li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14.5px;
+}
+.fx .rpt-mix li:first-child {
+  border-top: 0;
+}
+.fx .rpt-mix li > i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 5px;
+  border-radius: 4px;
+}
+.fx .rpt-mix li > .grow {
+  flex: 1;
+}
+.fx .rpt-mix li > span > * {
+  display: block;
+}
+.fx .rpt-mix .amt {
+  text-align: right;
+}
 .fx .rpt-fees {
   border-top: 1px solid var(--line);
   margin-top: 10px;
@@ -9418,6 +9564,16 @@ form.pay-panel {
   padding: 10px 0;
   cursor: pointer;
 }
+.dlg:has(.rpt-parts) {
+  width: min(600px, calc(100% - 40px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+.fx .rpt-parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+}
 .fx .rpt-tick:has(:disabled) {
   opacity: 0.5;
   cursor: default;
@@ -9449,8 +9605,11 @@ form.pay-panel {
   }
 }
 @media (max-width: 767px) {
-  .fx .rpt-two {
+  .fx :is(.rpt-two, .rpt-where) {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .fx .rpt-where .dsb-map {
+    height: 300px;
   }
   .fx .rpt-kinds {
     width: 100%;
@@ -9517,6 +9676,42 @@ form.pay-panel {
     width: 32px;
   }
   .fx .rpt-table :is(.sold, .change, .margin) {
+    display: none;
+  }
+}
+/* Paper is narrow too, but it keeps the tables. */
+@media screen and (max-width: 767px) {
+  .fx .rpt-parts .sm {
+    display: none;
+  }
+  .fx .rpt-speed {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 0;
+  }
+  .fx .rpt-speed > div:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .fx .rpt-speed dd > b {
+    font-size: 20px;
+  }
+  .fx .rpt-team thead {
+    display: none;
+  }
+  .fx .rpt-team tr {
+    display: block;
+    padding: 12px 0;
+  }
+  .fx .rpt-team :is(th, td) {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+  }
+  .fx .rpt-team td::before {
+    content: attr(data-name);
+    color: var(--text-2);
+  }
+  .fx .rpt-team td.none {
     display: none;
   }
 }
@@ -9592,11 +9787,17 @@ form.pay-panel {
     gap: 14px;
     margin-bottom: 14px;
   }
+  .fx .rpt-two.one {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fx .rpt-quiet li {
+    break-inside: avoid;
+  }
   .fx .rpt .dsh-card {
     padding: 14px 16px;
     border-radius: 12px;
   }
-  .fx .rpt .dsh-card:not(.rpt-products),
+  .fx .rpt .dsh-card:not(.rpt-products, .rpt-quiet),
   .fx .rpt-cover,
   .fx .rpt-table tr {
     break-inside: avoid;

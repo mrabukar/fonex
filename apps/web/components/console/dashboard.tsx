@@ -922,7 +922,7 @@ function Website({ figures, now }: { figures: Figures | null; now: Date | null }
 }
 
 /** 25 min, 3 h 10 min, or 2 days. */
-function duration(minutes: number | null | undefined) {
+export function duration(minutes: number | null | undefined) {
   if (minutes === null || minutes === undefined) return "–";
   if (minutes < 60) return `${Math.max(1, Math.round(minutes))} min`;
   const hours = Math.floor(minutes / 60);
