@@ -5800,25 +5800,114 @@ form.pay-panel {
   gap: 12px;
   padding: 8px 0;
 }
-.ar.list-row {
-  grid-template-columns: 52px minmax(0, 1fr) auto auto;
-  gap: 14px;
+.shop-list {
+  border-top: 1px solid var(--line);
 }
-.ar.list-row.editing {
-  grid-template-columns: 52px minmax(0, 1fr);
+.ar.list-row {
+  grid-template-columns: minmax(0, 1fr) 150px auto;
+  gap: 16px;
 }
 /* A handle to drag the row by. */
 .ar.list-row.drag {
-  grid-template-columns: 24px 52px minmax(0, 1fr) auto auto;
+  grid-template-columns: 24px minmax(0, 1fr) 150px auto;
 }
-.ar.list-row.drag.editing {
-  grid-template-columns: 24px 52px minmax(0, 1fr);
+.fx .list-row .open {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  text-align: left;
+  font-size: 16px;
+}
+.fx .list-row .open:hover .nm {
+  color: var(--navy);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.list-row .open .t {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+}
+.list-row .moves {
+  display: flex;
+}
+.item-form {
+  display: grid;
+  gap: 20px;
+}
+.fx .item-form .drop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: min(220px, 30dvh);
+  padding: 14px;
+  border: 1.5px dashed #a5aec8;
+  border-radius: 16px;
+  overflow: hidden;
+  transition: background 0.18s;
+  text-align: center;
+}
+.fx .item-form .drop.has {
+  border-color: transparent;
+}
+.item-form .drop img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.item-form .swap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+.tints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.tints legend {
+  margin-bottom: 9px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.tints label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgb(10 15 34 / 14%);
+  cursor: pointer;
+}
+.tints label:has(:checked) {
+  box-shadow: inset 0 0 0 2px var(--navy);
+}
+.tints label:has(:focus-visible) {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
 }
 .list-row .grab {
   display: grid;
   place-items: center;
   width: 24px;
-  height: 52px;
+  height: 64px;
   color: var(--text-3);
   cursor: grab;
   touch-action: none;
@@ -7342,23 +7431,6 @@ form.pay-panel {
 .photos .ib {
   flex: 1;
 }
-.fx .t.change {
-  position: relative;
-  overflow: visible;
-}
-.t.change > .badge {
-  position: absolute;
-  right: -5px;
-  bottom: -5px;
-  display: flex;
-  padding: 4px;
-  border-radius: 50%;
-  background: var(--navy);
-  color: #fff;
-}
-.t.change[aria-busy="true"] > :first-child {
-  opacity: 0.25;
-}
 .fx .ib[disabled] {
   color: #b9c1d6;
   cursor: default;
@@ -7386,16 +7458,14 @@ form.pay-panel {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
-  .ar.list-row:not(.editing) {
-    grid-template-columns: 52px minmax(0, 1fr) auto;
-    row-gap: 0;
+  .ar.list-row,
+  .ar.list-row.drag {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
   }
   /* There's no room for the handle, and the arrows do the same. */
   .list-row .grab {
     display: none;
-  }
-  .ar.list-row.drag.editing {
-    grid-template-columns: 52px minmax(0, 1fr);
   }
   .ar.branch-row {
     grid-template-columns: 64px minmax(0, 1fr) 44px;
@@ -7454,10 +7524,13 @@ form.pay-panel {
   .fx .place-row .pin {
     width: 96px;
   }
-  /* The arrows and delete go under the name, lined up with it. */
+  /* The buttons go under the name, lined up with it. */
   .ar.list-row .moves {
-    grid-area: 2 / 2 / auto / -1;
-    margin-left: -12px;
+    grid-column: 1 / -1;
+    margin: -8px 0 0 70px;
+  }
+  .list-tools > .btn {
+    width: 100%;
   }
 }
 .fx:has(> .auth) {

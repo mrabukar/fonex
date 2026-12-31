@@ -7,7 +7,7 @@ export default function Page() {
       <ShopList
         path="/api/admin/categories"
         title="Categories"
-        intro="In the order shoppers see them. Drag or use the arrows to change it. Click a photo to replace it."
+        intro="In the order shoppers see them. Drag or use the arrows to change it."
         one="category"
         many="categories"
         icon="list"

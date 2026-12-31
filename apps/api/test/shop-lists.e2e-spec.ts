@@ -188,7 +188,7 @@ describe('category photos', () => {
     const res = await t.admin().post(url, { name: 'Audio' }).expect(201);
     const [{ id }] = res.body as ShopListItem[];
     const set = (imageUrl: string, who = t.admin()) =>
-      who.patch(`${url}/${id}/photo`, { imageUrl });
+      who.patch(`${url}/${id}`, { name: 'Audio', imageUrl });
     const [a, b] = [photo('a', 'categories'), photo('b', 'categories')];
 
     await set(a, t.stranger()).expect(401);
@@ -201,8 +201,40 @@ describe('category photos', () => {
     const changed = await set(b).expect(200);
     expect((changed.body as ShopListItem[])[0].imageUrl).toBe(b);
     expect(deleted.mock.calls).toEqual([[a]]);
-    await t.admin().patch(`${url}/missing/photo`, { imageUrl: a }).expect(404);
+    await t
+      .admin()
+      .patch(`${url}/missing`, { name: 'X', imageUrl: a })
+      .expect(404);
+    const renamed = await t
+      .admin()
+      .patch(`${url}/${id}`, { name: 'Sound' })
+      .expect(200);
+    expect((renamed.body as ShopListItem[])[0]).toMatchObject({
+      name: 'Sound',
+      imageUrl: b,
+    });
     await t.admin().delete(`${url}/${id}`).expect(200);
     expect(deleted.mock.calls).toEqual([[a], [b]]);
+  });
+
+  it('adds a category with its photo and colour in one go', async () => {
+    const imageUrl = photo('c', 'categories');
+    const send = (body: object) => t.admin().post(url, body);
+    await send({ name: 'Watches', tile: 'red' }).expect(400);
+    await send({
+      name: 'Watches',
+      imageUrl: 'https://example.com/categories/c.webp',
+    }).expect(400);
+    const res = await send({
+      name: 'Watches',
+      imageUrl,
+      tile: '#FFF3C4',
+    }).expect(201);
+    expect((res.body as ShopListItem[]).at(-1)).toMatchObject({
+      name: 'Watches',
+      imageUrl,
+      tile: '#FFF3C4',
+      productCount: 0,
+    });
   });
 });

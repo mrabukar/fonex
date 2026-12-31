@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { ShopListItem } from '@fonex/shared';
+import type { CategoryItemInput, ShopListItem } from '@fonex/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PhotosService } from './photos.service';
 import { pickSlug } from './pick-slug';
@@ -33,7 +33,9 @@ export class ShopListsService {
     return this.read(this.prisma, list);
   }
 
-  create(list: ShopList, name: string) {
+  create(list: ShopList, { name, ...look }: CategoryItemInput) {
+    if (look.imageUrl)
+      this.photos.assertUploaded('categories', [look.imageUrl]);
     return this.change(list, async (table, items) => {
       this.assertFree(list, items, name);
       await table.create({
@@ -45,18 +47,31 @@ export class ShopListsService {
             items.map((item) => item.slug),
           ),
           position: Math.max(-1, ...items.map((item) => item.position)) + 1,
+          // Only categories have a photo and a colour. A brand never sends them.
+          ...look,
         },
       });
     });
   }
 
   /** The slug stays the same, so shared links and filters keep working. */
-  rename(list: ShopList, id: string, name: string) {
-    return this.change(list, async (table, items) => {
-      this.find(list, items, id);
+  async update(
+    list: ShopList,
+    id: string,
+    { name, ...look }: CategoryItemInput,
+  ) {
+    let old: string | null | undefined;
+    const lists = await this.change(list, async (table, items) => {
+      const item = this.find(list, items, id);
       this.assertFree(list, items, name, id);
-      await table.update({ where: { id }, data: { name } });
+      if (look.imageUrl && look.imageUrl !== item.imageUrl) {
+        this.photos.assertUploaded('categories', [look.imageUrl]);
+        old = item.imageUrl;
+      }
+      await table.update({ where: { id }, data: { name, ...look } });
     });
+    await this.photos.discard(old ? [old] : []);
+    return lists;
   }
 
   reorder(list: ShopList, ids: string[]) {
@@ -72,17 +87,6 @@ export class ShopListsService {
         if (this.find(list, items, id).position !== position)
           await table.update({ where: { id }, data: { position } });
     });
-  }
-
-  async setCategoryPhoto(id: string, imageUrl: string) {
-    this.photos.assertUploaded('categories', [imageUrl]);
-    let old: string | null | undefined;
-    const lists = await this.change('category', async (_, items, tx) => {
-      old = this.find('category', items, id).imageUrl;
-      await tx.category.update({ where: { id }, data: { imageUrl } });
-    });
-    await this.photos.discard(old ? [old] : []);
-    return lists;
   }
 
   /** Its products move first. If anything fails, nothing is moved or deleted. */

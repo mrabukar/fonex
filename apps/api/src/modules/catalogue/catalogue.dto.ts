@@ -2,7 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 import {
   adminProductsQuerySchema,
   catalogueProductSchema,
-  categoryPhotoSchema,
+  categoryItemSchema,
   photoUploadSchema,
   productAvailabilitySchema,
   productCategorySchema,
@@ -26,7 +26,7 @@ export class ProductAvailabilityDto extends createZodDto(
 export class ProductCategoryDto extends createZodDto(productCategorySchema) {}
 export class ProductPriceDto extends createZodDto(productPriceSchema) {}
 export class PhotoUploadDto extends createZodDto(photoUploadSchema) {}
-export class CategoryPhotoDto extends createZodDto(categoryPhotoSchema) {}
+export class CategoryItemDto extends createZodDto(categoryItemSchema) {}
 export class ShopListItemDto extends createZodDto(shopListItemSchema) {}
 export class ShopListOrderDto extends createZodDto(shopListOrderSchema) {}
 export class ShopListRemoveDto extends createZodDto(shopListRemoveSchema) {}

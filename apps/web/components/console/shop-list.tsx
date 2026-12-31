@@ -15,20 +15,18 @@ import {
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import type { ShopListItem } from "@fonex/shared";
+import type { CategoryItemInput, ShopListItem } from "@fonex/shared";
 import { toast } from "sonner";
 import { Icon, type IconName } from "@/components/fx/icon";
 import { Pic } from "@/components/fx/pic";
 import { apiClient } from "@/lib/api-client";
 import { plural } from "@/lib/format";
-import { uploadPhoto } from "@/lib/upload-photo";
 import { pageOf, useListView } from "@/lib/use-list-view";
 import { DeleteDialog } from "./delete-dialog";
-import { FileButton } from "./file-button";
 import { messageOf } from "./message-of";
 import { Pager } from "./pager";
-import { PhotoStudio } from "./photo-studio";
 import { SearchBox } from "./search-box";
+import { ShopListForm } from "./shop-list-form";
 
 /** Only the view changes. Shoppers always see the shop order. */
 const sorts: Record<string, (a: ShopListItem, b: ShopListItem) => number> = {
@@ -36,7 +34,7 @@ const sorts: Record<string, (a: ShopListItem, b: ShopListItem) => number> = {
   products: (a, b) => b.productCount - a.productCount || a.name.localeCompare(b.name),
 };
 
-/** The Categories and Brands pages: a list that can be added to, renamed, reordered and trimmed. */
+/** The Categories and Brands pages: a list that can be added to, edited, reordered and trimmed. */
 export function ShopList({
   path,
   title,
@@ -60,15 +58,11 @@ export function ShopList({
   const view = useListView();
   const [items, setItems] = useState<ShopListItem[] | null>(null);
   const [failed, setFailed] = useState("");
-  const [renaming, setRenaming] = useState("");
-  const [renameProblem, setRenameProblem] = useState("");
+  /** The one being edited, or "new". */
+  const [editing, setEditing] = useState<ShopListItem | "new" | null>(null);
   const [deleting, setDeleting] = useState<ShopListItem | null>(null);
   const [moveTo, setMoveTo] = useState("");
-  const [name, setName] = useState("");
-  const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState("");
-  const [preparing, setPreparing] = useState<{ item: ShopListItem; file: File } | null>(null);
   // Changes are sent one after another, so quick clicks on the arrows save in the right order.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const waiting = useRef(0);
@@ -101,46 +95,19 @@ export function ShopList({
     }
   }
 
-  async function add(event: React.FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    const text = name.trim();
-    if (!text) return setProblem("Add a name first.");
-    setBusy(true);
-    try {
-      await save(() => apiClient.post(path, { name: text }));
-      setName("");
+  async function submit(input: CategoryItemInput) {
+    if (editing && editing !== "new") {
+      const { id } = editing;
+      await save(() => apiClient.patch(`${path}/${id}`, input));
+      toast.success(`${input.name} saved`);
+    } else {
+      await save(() => apiClient.post(path, input));
       // It goes to the end, so show the end.
       view.setQ("");
       view.set({ q: "", sort: "", page: String(Math.ceil(lastSaved.current.length / view.size)) });
-      toast.success(`${text} added`);
-    } catch (err) {
-      setProblem(messageOf(err, `The ${one} wasn’t added. Try again.`));
-    } finally {
-      setBusy(false);
+      toast.success(`${input.name} added`);
     }
-  }
-
-  function startRenaming(id: string) {
-    setRenaming(id);
-    setRenameProblem("");
-  }
-
-  async function rename(event: React.FormEvent<HTMLFormElement>, item: ShopListItem) {
-    event.preventDefault();
-    if (busy) return;
-    const text = String(new FormData(event.currentTarget).get("name")).trim();
-    if (!text) return setRenameProblem("Add a name first.");
-    if (text === item.name) return setRenaming("");
-    setBusy(true);
-    try {
-      await save(() => apiClient.patch(`${path}/${item.id}`, { name: text }));
-      setRenaming("");
-    } catch (err) {
-      setRenameProblem(messageOf(err, "The new name wasn’t saved. Try again."));
-    } finally {
-      setBusy(false);
-    }
+    setEditing(null);
   }
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
@@ -161,19 +128,6 @@ export function ShopList({
       toast.error(messageOf(err, "The new order wasn’t saved. Try again."));
       setItems(lastSaved.current);
       await load();
-    }
-  }
-
-  async function changePhoto(item: ShopListItem, photo: Blob) {
-    setUploading(item.id);
-    try {
-      const imageUrl = await uploadPhoto(photo, "categories");
-      await save(() => apiClient.patch(`${path}/${item.id}/photo`, { imageUrl }));
-      toast.success(`${item.name} has a new photo`);
-    } catch (err) {
-      toast.error(messageOf(err, `The photo of ${item.name} wasn’t changed. Try again.`));
-    } finally {
-      setUploading("");
     }
   }
 
@@ -226,26 +180,34 @@ export function ShopList({
               : "To change the order shoppers see, clear the search and choose Shop order."}
           </p>
         </div>
-        {items && items.length > 1 && (
+        {items && (
           <div className="row wr list-tools">
-            <SearchBox
-              label={`Search ${many}`}
-              value={view.q}
-              onChange={view.setQ}
-              minWidth={200}
-            />
-            <label className="sort-by">
-              <span className="sm mut">Sort by</span>
-              <select
-                className="in"
-                value={sort}
-                onChange={(e) => view.set({ sort: e.target.value })}
-              >
-                <option value="">Shop order</option>
-                <option value="name">Name, A to Z</option>
-                <option value="products">Most products</option>
-              </select>
-            </label>
+            {items.length > 1 && (
+              <>
+                <SearchBox
+                  label={`Search ${many}`}
+                  value={view.q}
+                  onChange={view.setQ}
+                  minWidth={200}
+                />
+                <label className="sort-by">
+                  <span className="sm mut">Sort by</span>
+                  <select
+                    className="in"
+                    value={sort}
+                    onChange={(e) => view.set({ sort: e.target.value })}
+                  >
+                    <option value="">Shop order</option>
+                    <option value="name">Name, A to Z</option>
+                    <option value="products">Most products</option>
+                  </select>
+                </label>
+              </>
+            )}
+            <button type="button" className="btn pri" onClick={() => setEditing("new")}>
+              <Icon name="plus" size={18} />
+              Add {one}
+            </button>
           </div>
         )}
       </div>
@@ -265,10 +227,10 @@ export function ShopList({
       )}
 
       {items && (
-        <div style={{ maxWidth: 820 }}>
+        <div className="shop-list">
           {!items.length && (
             <p className="mut" style={{ padding: "8px 0" }}>
-              No {many} yet. Add the first one below.
+              No {many} yet. Add the first one.
             </p>
           )}
           {items.length > 0 && !found.length && (
@@ -286,113 +248,59 @@ export function ShopList({
               {rows.map((item) => {
                 const i = items.indexOf(item);
                 return (
-                  <ListRow
-                    key={item.id}
-                    id={item.id}
-                    movable={movable}
-                    editing={renaming === item.id}
-                  >
-                    {photos ? (
-                      <FileButton
-                        className="t change"
-                        style={{ background: item.tile ?? "#F4F6FB" }}
-                        aria-label={`Change the photo of ${item.name}`}
-                        aria-busy={uploading === item.id}
-                        disabled={!!uploading}
-                        onFiles={([file]) => setPreparing({ item, file })}
-                      >
-                        {picture(item)}
-                        <span className="badge">
-                          <Icon name="image" size={12} />
-                        </span>
-                      </FileButton>
-                    ) : (
+                  <ListRow key={item.id} id={item.id} movable={movable}>
+                    <button
+                      type="button"
+                      className="open"
+                      aria-label={`Edit ${item.name}`}
+                      onClick={() => setEditing(item)}
+                    >
                       <span className="t" style={{ background: item.tile ?? "#F4F6FB" }}>
                         {picture(item)}
                       </span>
-                    )}
-                    {renaming === item.id ? (
-                      <form
-                        className="row wr"
-                        onSubmit={(e) => void rename(e, item)}
-                        onKeyDown={(e) => e.key === "Escape" && setRenaming("")}
-                      >
-                        <input
-                          name="name"
-                          className={renameProblem ? "in err" : "in"}
-                          aria-label={`New name for ${item.name}`}
-                          aria-invalid={!!renameProblem}
-                          aria-describedby={renameProblem ? "rename-problem" : undefined}
-                          defaultValue={item.name}
-                          maxLength={60}
-                          autoFocus
-                          onChange={() => setRenameProblem("")}
-                          style={{ flex: "1 1 160px", width: "auto" }}
-                        />
-                        <button type="submit" className="btn pri s" disabled={busy}>
-                          {busy ? "Saving…" : "Save"}
-                        </button>
-                        <button type="button" className="btn s" onClick={() => setRenaming("")}>
-                          Cancel
-                        </button>
-                        {renameProblem && (
-                          <p
-                            id="rename-problem"
-                            className="hint e"
-                            role="alert"
-                            style={{ flexBasis: "100%" }}
-                          >
-                            {renameProblem}
-                          </p>
-                        )}
-                      </form>
-                    ) : (
-                      <>
-                        <div style={{ minWidth: 0 }}>
-                          <b className="nm">{item.name}</b>
-                          <p className="sm mut">{plural(item.productCount, "product")}</p>
-                        </div>
-                        <span className="row moves" style={{ gap: 0 }}>
-                          {movable && (
-                            <>
-                              <button
-                                type="button"
-                                className="ib"
-                                aria-label={`Move ${item.name} up`}
-                                disabled={i === 0}
-                                onClick={() => void move(i, i - 1)}
-                              >
-                                <Icon name="up" size={19} />
-                              </button>
-                              <button
-                                type="button"
-                                className="ib"
-                                aria-label={`Move ${item.name} down`}
-                                disabled={i === items.length - 1}
-                                onClick={() => void move(i, i + 1)}
-                              >
-                                <Icon name="downArrow" size={19} />
-                              </button>
-                            </>
-                          )}
+                      <b className="nm">{item.name}</b>
+                    </button>
+                    <span className="many mut">{plural(item.productCount, "product")}</span>
+                    <span className="moves">
+                      {movable && (
+                        <>
                           <button
                             type="button"
                             className="ib"
-                            aria-label={`Delete ${item.name}`}
-                            onClick={() => askToDelete(item)}
+                            aria-label={`Move ${item.name} up`}
+                            disabled={i === 0}
+                            onClick={() => void move(i, i - 1)}
                           >
-                            <Icon name="trash" size={19} />
+                            <Icon name="up" size={19} />
                           </button>
-                        </span>
-                        <button
-                          type="button"
-                          className="btn sec2 s"
-                          onClick={() => startRenaming(item.id)}
-                        >
-                          Rename<span className="sr"> {item.name}</span>
-                        </button>
-                      </>
-                    )}
+                          <button
+                            type="button"
+                            className="ib"
+                            aria-label={`Move ${item.name} down`}
+                            disabled={i === items.length - 1}
+                            onClick={() => void move(i, i + 1)}
+                          >
+                            <Icon name="downArrow" size={19} />
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className="ib"
+                        aria-label={`Edit ${item.name}`}
+                        onClick={() => setEditing(item)}
+                      >
+                        <Icon name="edit" size={19} />
+                      </button>
+                      <button
+                        type="button"
+                        className="ib"
+                        aria-label={`Delete ${item.name}`}
+                        onClick={() => askToDelete(item)}
+                      >
+                        <Icon name="trash" size={19} />
+                      </button>
+                    </span>
                   </ListRow>
                 );
               })}
@@ -407,42 +315,16 @@ export function ShopList({
             onPage={(next) => view.set({ page: String(next) })}
             onSize={(size) => view.set({ size: String(size) })}
           />
-          <form className="row" style={{ marginTop: 24 }} onSubmit={(e) => void add(e)}>
-            <label className="sr" htmlFor="new-item">
-              New {one}
-            </label>
-            <input
-              id="new-item"
-              className={problem ? "in err" : "in"}
-              placeholder={`New ${one} name`}
-              value={name}
-              maxLength={60}
-              aria-invalid={!!problem}
-              aria-describedby={problem ? "new-item-problem" : undefined}
-              onChange={(e) => {
-                setName(e.target.value);
-                setProblem("");
-              }}
-              style={{ flex: 1 }}
-            />
-            <button type="submit" className="btn pri" disabled={busy}>
-              Add
-            </button>
-          </form>
-          {problem && (
-            <p id="new-item-problem" className="hint e" role="alert" style={{ marginTop: 8 }}>
-              {problem}
-            </p>
-          )}
         </div>
       )}
 
-      {preparing && (
-        <PhotoStudio
-          photos={[preparing.file]}
-          tile={preparing.item.tile ?? null}
-          onUse={(photo) => void changePhoto(preparing.item, photo)}
-          onClose={() => setPreparing(null)}
+      {editing && (
+        <ShopListForm
+          item={editing === "new" ? undefined : editing}
+          one={one}
+          photos={photos}
+          onSave={submit}
+          onClose={() => setEditing(null)}
         />
       )}
       {deleting && (
@@ -511,22 +393,20 @@ export function ShopList({
 function ListRow({
   id,
   movable,
-  editing,
   children,
 }: {
   id: string;
   movable: boolean;
-  editing: boolean;
   children: React.ReactNode;
 }) {
   const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({
     id,
-    disabled: !movable || editing,
+    disabled: !movable,
   });
   return (
     <div
       ref={setNodeRef}
-      className={`ar list-row${movable ? " drag" : ""}${editing ? " editing" : ""}${isDragging ? " held" : ""}`}
+      className={`ar list-row${movable ? " drag" : ""}${isDragging ? " held" : ""}`}
       style={{ transform: transform ? `translateY(${transform.y}px)` : undefined, transition }}
     >
       {movable && (

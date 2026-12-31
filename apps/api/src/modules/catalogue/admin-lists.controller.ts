@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Roles } from '@thallesp/nestjs-better-auth';
 import {
-  CategoryPhotoDto,
+  CategoryItemDto,
   ShopListItemDto,
   ShopListOrderDto,
   ShopListRemoveDto,
@@ -28,8 +28,8 @@ export class AdminCategoriesController {
   }
 
   @Post()
-  create(@Body() body: ShopListItemDto) {
-    return this.lists.create('category', body.name);
+  create(@Body() body: CategoryItemDto) {
+    return this.lists.create('category', body);
   }
 
   // Must stay above ":id", which would match "order" too.
@@ -39,13 +39,8 @@ export class AdminCategoriesController {
   }
 
   @Patch(':id')
-  rename(@Param('id') id: string, @Body() body: ShopListItemDto) {
-    return this.lists.rename('category', id, body.name);
-  }
-
-  @Patch(':id/photo')
-  setPhoto(@Param('id') id: string, @Body() body: CategoryPhotoDto) {
-    return this.lists.setCategoryPhoto(id, body.imageUrl);
+  update(@Param('id') id: string, @Body() body: CategoryItemDto) {
+    return this.lists.update('category', id, body);
   }
 
   @Delete(':id')
@@ -66,7 +61,7 @@ export class AdminBrandsController {
 
   @Post()
   create(@Body() body: ShopListItemDto) {
-    return this.lists.create('brand', body.name);
+    return this.lists.create('brand', body);
   }
 
   // Must stay above ":id", which would match "order" too.
@@ -76,8 +71,8 @@ export class AdminBrandsController {
   }
 
   @Patch(':id')
-  rename(@Param('id') id: string, @Body() body: ShopListItemDto) {
-    return this.lists.rename('brand', id, body.name);
+  update(@Param('id') id: string, @Body() body: ShopListItemDto) {
+    return this.lists.update('brand', id, body);
   }
 
   @Delete(':id')
