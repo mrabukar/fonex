@@ -263,7 +263,7 @@ function EmptyCart() {
           <Link href="/products" className="btn pri">
             Start shopping
           </Link>
-          <Link href="/account/wishlist" className="btn sec2">
+          <Link href="/wishlist" className="btn sec2">
             Open your wishlist
           </Link>
         </div>
