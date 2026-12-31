@@ -17,7 +17,6 @@ import { ApiError, apiClient, buildQueryString } from "@/lib/api-client";
 import { date } from "@/lib/format";
 import { uploadPhoto } from "@/lib/upload-photo";
 import { useListView } from "@/lib/use-list-view";
-import { MoreNav } from "./console-nav";
 import { DeleteDialog } from "./delete-dialog";
 import { FileButton } from "./file-button";
 import { LeaveDialog, LeaveGuard } from "./leave-guard";
@@ -99,7 +98,6 @@ export function NewsEditor() {
 
   return (
     <>
-      <MoreNav />
       <LeaveGuard active={edited} />
       <div className="ahd" style={{ marginBottom: 10 }}>
         <h1 className="h1">News</h1>

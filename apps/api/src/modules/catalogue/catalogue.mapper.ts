@@ -93,6 +93,7 @@ export function toAdminProduct(row: ProductRow): AdminProduct {
       label: s.label,
       priceCents: s.priceCents,
       oldPriceCents: s.oldPriceCents,
+      costCents: s.costCents,
     })),
     variants: row.variants.map((v) => ({
       id: v.id,
@@ -130,9 +131,13 @@ export function toShopProduct(row: ProductRow): ShopProduct {
     stock: stockOf({ preOrder: p.preOrder, variants }),
     colours,
     // A price typed in before the product became "price on request" stays private.
-    sizes: p.priceOnRequest
-      ? p.sizes.map((s) => ({ ...s, priceCents: null, oldPriceCents: null }))
-      : p.sizes,
+    // What a version costs the team is left out.
+    sizes: p.sizes.map((s) => ({
+      id: s.id,
+      label: s.label,
+      priceCents: p.priceOnRequest ? null : s.priceCents,
+      oldPriceCents: p.priceOnRequest ? null : s.oldPriceCents,
+    })),
     variants,
     branchIds: row.branches
       .filter((b) => b.branch.active)

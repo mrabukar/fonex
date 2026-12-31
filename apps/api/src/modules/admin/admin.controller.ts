@@ -1,17 +1,26 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { Roles, Session } from '@thallesp/nestjs-better-auth';
 import type { UserSession } from '@thallesp/nestjs-better-auth';
-import { dashboardFindSchema, dashboardQuerySchema } from '@fonex/shared';
+import {
+  dashboardFindSchema,
+  dashboardQuerySchema,
+  reportQuerySchema,
+} from '@fonex/shared';
 import { createZodDto } from 'nestjs-zod';
 import { DashboardService } from './dashboard.service';
+import { ReportService } from './report.service';
 
 class DashboardFindDto extends createZodDto(dashboardFindSchema) {}
 class DashboardQueryDto extends createZodDto(dashboardQuerySchema) {}
+class ReportQueryDto extends createZodDto(reportQuerySchema) {}
 
 @Controller('admin')
 @Roles(['admin'])
 export class AdminController {
-  constructor(private readonly dashboard: DashboardService) {}
+  constructor(
+    private readonly dashboard: DashboardService,
+    private readonly report: ReportService,
+  ) {}
 
   @Get('ping')
   ping(@Session() session: UserSession) {
@@ -26,5 +35,10 @@ export class AdminController {
   @Get('dashboard/find')
   find(@Query() query: DashboardFindDto) {
     return this.dashboard.find(query.q);
+  }
+
+  @Get('report')
+  getReport(@Query() { from, to }: ReportQueryDto) {
+    return this.report.get(from, to);
   }
 }

@@ -304,6 +304,11 @@ export class OrdersService {
           imageUrl: colour.images[0],
           tile: colour.tile,
           unitCents: size.priceCents,
+          // Kept with the order, so a new cost later doesn't change old profit.
+          costCents:
+            rows
+              .find((row) => row.id === product.id)
+              ?.sizes.find((s) => s.id === size.id)?.costCents ?? null,
           quantity,
         },
       ];

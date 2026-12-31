@@ -41,6 +41,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <div className="fx ad">
       <ConsoleNav
+        name={session.user.name}
         email={session.user.email}
         onChangePassword={() => setChangePasswordOpen(true)}
         onSignOut={leave}

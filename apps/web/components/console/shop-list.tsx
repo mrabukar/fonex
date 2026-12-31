@@ -23,7 +23,6 @@ import { apiClient } from "@/lib/api-client";
 import { plural } from "@/lib/format";
 import { uploadPhoto } from "@/lib/upload-photo";
 import { pageOf, useListView } from "@/lib/use-list-view";
-import { MoreNav } from "./console-nav";
 import { DeleteDialog } from "./delete-dialog";
 import { FileButton } from "./file-button";
 import { messageOf } from "./message-of";
@@ -218,7 +217,6 @@ export function ShopList({
 
   return (
     <>
-      <MoreNav />
       <div className="ahd">
         <div>
           <h1 className="h1">{title}</h1>

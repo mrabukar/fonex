@@ -28,7 +28,7 @@ model ProductImage {
   @@map("product_image")
 }
 
-// The migration also checks that prices are above zero and that an old price is higher than the price.
+// The migrations also check that prices and costs are above zero and that an old price is higher than the price.
 model ProductSize {
   id            String           @id @default(cuid())
   productId     String
@@ -39,6 +39,8 @@ model ProductSize {
   priceCents    Int?
   /// US cents. Shown crossed out.
   oldPriceCents Int?
+  /// US cents. What the team pays for one. Never sent to shoppers.
+  costCents     Int?
   position      Int              @default(0)
   variants      ProductVariant[]
 

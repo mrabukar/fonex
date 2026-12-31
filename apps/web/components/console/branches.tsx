@@ -9,7 +9,6 @@ import { Pic } from "@/components/fx/pic";
 import { apiClient } from "@/lib/api-client";
 import { hoursText } from "@/lib/branches";
 import { plural } from "@/lib/format";
-import { MoreNav } from "./console-nav";
 import { messageOf } from "./message-of";
 
 const PATH = "/api/admin/branches";
@@ -54,7 +53,6 @@ export function Branches() {
 
   return (
     <>
-      <MoreNav />
       <div className="ahd">
         <div>
           <h1 className="h1">Branches</h1>

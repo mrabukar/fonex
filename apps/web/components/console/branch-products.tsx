@@ -19,7 +19,6 @@ import { Icon } from "@/components/fx/icon";
 import { Pic } from "@/components/fx/pic";
 import { apiClient, ApiError, fetchAllPages } from "@/lib/api-client";
 import { plural } from "@/lib/format";
-import { MoreNav } from "./console-nav";
 import { messageOf } from "./message-of";
 import { SearchBox } from "./search-box";
 
@@ -164,7 +163,6 @@ export function BranchProducts({ id }: { id: string }) {
 
   return (
     <>
-      <MoreNav />
       <div className="shelf-head">
         <Link href="/admin/branches" className="ib" aria-label="Back to branches">
           <Icon name="back" />

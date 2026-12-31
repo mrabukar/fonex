@@ -16,7 +16,6 @@ import { apiClient } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/download-csv";
 import { dateTime, plural, total } from "@/lib/format";
 import { phoneText } from "@/lib/orders";
-import { MoreNav } from "./console-nav";
 import { messageOf } from "./message-of";
 import { FilterMenu, type Choice } from "./order-filter";
 
@@ -185,7 +184,6 @@ export function PaymentsReceived() {
 
   return (
     <>
-      <MoreNav />
       <div className="ahd">
         <div>
           <h1 className="h1">Payments</h1>

@@ -46,6 +46,8 @@ export type SizeDraft = {
   price: string;
   /** What shoppers pay while the product is on offer. */
   offer: string;
+  /** What the team pays for one. Shoppers never see it. */
+  cost: string;
 };
 export type SpecDraft = { key: string; label: string; value: string; custom?: boolean };
 
@@ -117,6 +119,7 @@ export const newSize = (): SizeDraft => ({
   storage: "",
   price: "",
   offer: "",
+  cost: "",
 });
 export const blankPhoneSpecs = (): SpecDraft[] =>
   phoneSpecs.map((label) => ({ key: newKey(), label, value: "" }));
@@ -172,6 +175,7 @@ export function toDraft(p: AdminProduct): ProductDraft {
           ...splitLabel(s.label, isPhoneSlug(p.category.slug)),
           price: toDollars(s.oldPriceCents ?? s.priceCents),
           offer: s.oldPriceCents === null ? "" : toDollars(s.priceCents),
+          cost: toDollars(s.costCents),
         }))
       : [newSize()],
     specs: p.specs.map((s) => ({ key: newKey(), ...s })),
@@ -205,6 +209,7 @@ function toInput(draft: ProductDraft, isPhone: boolean) {
       id: s.id,
       label: sizeLabel(s, isPhone),
       ...pricesOf(s, draft.onOffer),
+      costCents: toCents(s.cost),
     })),
     // A row that was added and left blank is dropped.
     specs: draft.specs

@@ -18,3 +18,4 @@ export * from "./order.schema";
 export * from "./order-admin.schema";
 export * from "./payment-admin.schema";
 export * from "./dashboard.schema";
+export * from "./report.schema";

@@ -10,7 +10,6 @@ import { apiClient } from "@/lib/api-client";
 import { cleanPrice, toDollars, toFee } from "@/lib/catalogue";
 import { feesOn, priceRange } from "@/lib/delivery-prices";
 import { pointOf } from "@/lib/places";
-import { MoreNav } from "./console-nav";
 import { messageOf } from "./message-of";
 import { PriceSheet } from "./price-sheet";
 import { SearchBox } from "./search-box";
@@ -156,7 +155,6 @@ export function Delivery() {
 
   return (
     <>
-      <MoreNav />
       <div className="ahd">
         <div>
           <h1 className="h1">Delivery</h1>

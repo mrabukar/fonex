@@ -1,6 +1,6 @@
 import type { Dashboard, DashboardFound } from '@fonex/shared';
 import type { Prisma } from '@prisma/client';
-import { mogadishuDay } from '../src/modules/admin/dashboard.service';
+import { mogadishuDay } from '../src/modules/admin/mogadishu-days';
 import { photo, startTestApp, type TestApp } from './test-app';
 
 const PATH = '/api/admin/dashboard';
@@ -21,6 +21,7 @@ describe('the dashboard', () => {
       name: string;
       cents: number;
       quantity: number;
+      cost?: number;
     }[] = [{ productId: phoneId, name: 'KXD A5', cents: 11900, quantity: 1 }],
   ) {
     const n = ++made;
@@ -50,6 +51,7 @@ describe('the dashboard', () => {
             size: '',
             imageUrl: photo('navy'),
             unitCents: i.cents,
+            costCents: i.cost,
             quantity: i.quantity,
           })),
         },
@@ -143,7 +145,13 @@ describe('the dashboard', () => {
       [earlyToday],
       [
         { productId: phoneId, name: 'KXD A5', cents: 11900, quantity: 1 },
-        { productId: caseId, name: 'Clear case', cents: 500, quantity: 3 },
+        {
+          productId: caseId,
+          name: 'Clear case',
+          cents: 500,
+          quantity: 3,
+          cost: 200,
+        },
       ],
     );
     // Sent back a step and delivered again today: counted once, today.
@@ -172,7 +180,9 @@ describe('the dashboard', () => {
       prevSalesCents: 11900,
       delivered: 3,
       prevDelivered: 1,
-      deliveryCents: 600,
+      // Only the cases had a cost.
+      profitCents: 900,
+      coveredCents: 1500,
     });
     expect(week.best.map((b) => [b.name, b.sold, b.cents])).toEqual([
       ['KXD A5', 3, 35700],
@@ -207,7 +217,12 @@ describe('the dashboard', () => {
       await event(gone.id, 'cancelled', at(5), reason);
     }
     const branch = await t.prisma.branch.create({
-      data: { name: 'MS2', city: 'Baidoa', address: 'Main road' },
+      data: {
+        name: 'MS2',
+        city: 'Baidoa',
+        address: 'Main road',
+        active: true,
+      },
     });
     await order({
       createdAt: start,
@@ -220,15 +235,18 @@ describe('the dashboard', () => {
     });
     await order({ createdAt: start, payTest: true });
 
-    const { figures, places, flow, activity } = await get();
+    const { figures, regions, pickups, branches, flow, activity } = await get();
     expect(figures).toMatchObject({
       placed: 6,
       cancelled: 3,
       topReason: 'Didn’t answer',
     });
-    expect(places).toEqual([
-      { name: 'Baydhabo, Bay', pickup: false, orders: 2 },
-      { name: 'MS2', pickup: true, orders: 1 },
+    expect(regions).toEqual([
+      { name: 'Bay', orders: 2, districts: [{ name: 'Baydhabo', orders: 2 }] },
+    ]);
+    expect(pickups).toBe(1);
+    expect(branches).toEqual([
+      expect.objectContaining({ name: 'MS2', products: 0, pickups: 1 }),
     ]);
     expect(flow).toEqual({
       placed: 6,
@@ -315,7 +333,13 @@ describe('the dashboard', () => {
       },
     });
 
-    const { counts, toCall } = await get();
+    const { counts, oldest, toCall } = await get();
+    const since = await t.prisma.order.findUniqueOrThrow({
+      where: { number: later.number },
+    });
+    expect(oldest.toConfirm).toBe(since.createdAt.toISOString());
+    expect(oldest.enquiries).not.toBeNull();
+    expect(oldest.refundDue).toBeNull();
     expect(counts).toEqual({
       toConfirm: 4,
       toCheck: 1,
@@ -323,6 +347,8 @@ describe('the dashboard', () => {
       ready: 1,
       withDriver: 1,
       enquiries: 1,
+      outOfStock: 2,
+      ending: 0,
     });
     // Oldest first, and not those still waiting for their payment.
     expect(toCall.map((o) => [o.number, o.paid])).toEqual([
@@ -379,5 +405,118 @@ describe('the dashboard', () => {
     ).toEqual([number]);
     expect((await found('061 234')).orders).toHaveLength(1);
     await t.admin().get(`${PATH}/find?q=`).expect(400);
+  });
+
+  it('tells new customers from those who came back', async () => {
+    const recent = new Date(Date.now() - DAY);
+    const from = (customerPhone: string, to: object = {}) =>
+      order({ customerPhone, createdAt: recent, ...to });
+    // Came back: ordered long ago, and twice this week.
+    await from('+252610000001', { createdAt: new Date(Date.now() - 30 * DAY) });
+    await from('+252610000001');
+    await from('+252610000001', { customerName: 'Amina' });
+    // New, even with an earlier order that was cancelled.
+    await from('+252610000002', {
+      createdAt: new Date(Date.now() - 30 * DAY),
+      stage: 'cancelled',
+    });
+    await from('+252610000002', { customerName: 'Cali' });
+    // Not customers of this period.
+    await from('+252610000003', { stage: 'cancelled' });
+    await from('+252610000004', { payTest: true });
+
+    const { customers } = await get();
+    expect(customers).toMatchObject({ fresh: 1, back: 1 });
+    expect(
+      customers.top.map((c) => [c.phone, c.orders, c.cents, c.fresh]),
+    ).toEqual([
+      ['+252610000001', 2, 23800, false],
+      ['+252610000002', 1, 11900, true],
+    ]);
+  });
+
+  it('covers the shop, messages and website too', async () => {
+    const now = Date.now();
+    const show = (id: string, slug: string | null) =>
+      t.prisma.product.update({
+        where: { id },
+        data: { visible: slug !== null, slug },
+      });
+    await show(phoneId, 'kxd-a5');
+    await show(caseId, 'clear-case');
+    const pick = (
+      productId: string,
+      endsAt: Date | null,
+      place: 'banner' | 'featured' = 'banner',
+    ) =>
+      t.prisma.homepagePick.create({
+        data: { place, position: 0, productId, endsAt },
+      });
+    await pick(phoneId, new Date(now + DAY));
+    const other = await pick(caseId, new Date(now - DAY));
+    await pick(phoneId, null, 'featured');
+    const news = (title: string, publishedAt: Date | null) =>
+      t.prisma.newsArticle.create({
+        data: {
+          title,
+          slug: title.toLowerCase(),
+          body: 'Text',
+          status: publishedAt ? 'published' : 'draft',
+          publishedAt,
+        },
+      });
+    await news('Opening', new Date(now - DAY));
+    await news('Draft', null);
+    const asked = new Date(now - 2 * DAY);
+    const message = (name: string, answeredAt: Date | null, more = {}) =>
+      t.prisma.contactSubmission.create({
+        data: {
+          name,
+          interest: 'Phones',
+          message: 'Hello',
+          createdAt: asked,
+          answeredAt,
+          ...more,
+        },
+      });
+    await message('Hodan', null, { productId: phoneId });
+    await message('Faarax', new Date(asked.getTime() + 90 * 60_000));
+
+    const d = await get();
+    expect(d.website).toMatchObject({
+      banners: [{ name: 'KXD A5' }],
+      featured: 1,
+      news: { title: 'Opening' },
+    });
+    expect(d.counts.ending).toBe(1);
+    expect(d.messages.waiting).toEqual([
+      expect.objectContaining({ name: 'Hodan', about: 'KXD A5' }),
+    ]);
+    expect(d.messages.answerMinutes).toBe(90);
+    // The case has no version at all, so only the phone needs a cost.
+    expect(d.shop).toEqual({
+      shown: 2,
+      onOffer: 0,
+      noCost: { count: 1, firstId: phoneId },
+    });
+    expect(d.activity.map((a) => [a.type, a.who, a.number])).toEqual([
+      ['news', 'Opening', null],
+      ['message', 'Hodan', null],
+      ['message', 'Faarax', null],
+    ]);
+
+    // A banner with more than three days left is shown, but isn't ending soon.
+    await t.prisma.homepagePick.update({
+      where: { id: other.id },
+      data: { endsAt: new Date(now + 9 * DAY) },
+    });
+    const later = await get();
+    expect(later.website.banners).toHaveLength(2);
+    expect(later.counts.ending).toBe(1);
+
+    await t.prisma.homepagePick.deleteMany();
+    await t.prisma.newsArticle.deleteMany();
+    await show(phoneId, null);
+    await show(caseId, null);
   });
 });

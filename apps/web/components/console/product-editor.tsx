@@ -147,6 +147,11 @@ function Editor({ product, categories, brands, branches }: Loaded) {
       page.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
   }, [problems]);
 
+  // The report links straight to the cost price, which isn't on the page until the product loads.
+  useEffect(() => {
+    if (window.location.hash === "#cost") document.getElementById("cost")?.scrollIntoView();
+  }, []);
+
   function edit(change: Partial<ProductDraft> | ((d: ProductDraft) => Partial<ProductDraft>)) {
     setDraft((d) => ({ ...d, ...(typeof change === "function" ? change(d) : change) }));
     setStatus("edited");
@@ -764,6 +769,57 @@ function Editor({ product, categories, brands, branches }: Loaded) {
                     )}
                   </div>
                 )}
+              </div>
+            </section>
+          )}
+
+          {!draft.priceOnRequest && (
+            <section className="sec-a" id="cost" style={{ scrollMarginTop: 90 }}>
+              <div>
+                <h2 className="h3">Cost and profit</h2>
+                <p className="sm mut" style={{ marginTop: 6 }}>
+                  What you pay for one. Only your team sees this, and it fills in the profit in your
+                  reports.
+                </p>
+              </div>
+              <div>
+                <div className="ar offer-row hdr">
+                  <span>Version</span>
+                  <span>Cost price</span>
+                  <span>You earn</span>
+                </div>
+                {draft.sizes.map((s, i) => {
+                  const name =
+                    labelOf(s) || (draft.sizes.length > 1 ? "Unnamed version" : "Only one");
+                  const sold = pricesOf(s, draft.onOffer).priceCents;
+                  const cost = toCents(s.cost);
+                  const earn = sold !== null && cost !== null ? sold - cost : null;
+                  return (
+                    <div key={s.key}>
+                      <div className="ar offer-row">
+                        <b className="sm">{name}</b>
+                        <input
+                          {...field(`sizes.${i}.costCents`)}
+                          aria-label={`Cost price of ${name} in dollars`}
+                          placeholder="$"
+                          inputMode="decimal"
+                          value={s.cost}
+                          onChange={(e) => editSize(s.key, { cost: cleanPrice(e.target.value) })}
+                        />
+                        <span className={earn === null ? "mut" : earn > 0 ? "earn up" : "earn dn"}>
+                          {earn === null
+                            ? cost === null
+                              ? "Not set"
+                              : "Add a price"
+                            : earn >= 0
+                              ? `${centsText(earn)}, ${Math.round((earn / sold!) * 100)}%`
+                              : `You lose ${centsText(-earn)}`}
+                        </span>
+                      </div>
+                      {problem(`sizes.${i}.costCents`)}
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}

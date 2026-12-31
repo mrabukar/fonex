@@ -45,6 +45,8 @@ export const catalogueSizeSchema = z
     label: z.string().trim().max(60).default(""),
     priceCents: cents.nullish().transform((value) => value ?? null),
     oldPriceCents: cents.nullish().transform((value) => value ?? null),
+    /** What the team pays for one. Leave out to keep it as it is; null takes it away. */
+    costCents: cents.nullish(),
   })
   .refine((s) => s.oldPriceCents === null || (s.priceCents !== null && s.oldPriceCents > s.priceCents), {
     message: "The old price must be higher than the price",
@@ -204,7 +206,9 @@ export type ShopProductDetails = ProductDetails & {
   branches: ShopBranch[];
 };
 
-export type AdminProduct = ProductDetails & {
+export type AdminProduct = Omit<ProductDetails, "sizes"> & {
+  /** Only the team sees what a version costs. */
+  sizes: (CatalogueOptions["sizes"][number] & { costCents: number | null })[];
   code: string | null;
   categoryId: string;
   brandId: string | null;

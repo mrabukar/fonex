@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 
 const PREFIX = "fonex-mock-1:";
-const resets = new Set<() => void>();
 
 export type Store<T> = {
   get: () => T;
@@ -59,22 +58,11 @@ export function createStore<T>(key: string, initial: T): Store<T> {
     };
   }
 
-  resets.add(() => {
-    window.localStorage.removeItem(storageKey);
-    value = initial;
-    emit();
-  });
-
   return {
     get,
     set,
     use: () => useSyncExternalStore(subscribe, get, () => initial),
   };
-}
-
-/** Puts every store back to its sample records. */
-export function resetMockData() {
-  resets.forEach((reset) => reset());
 }
 
 const noop = () => () => {};

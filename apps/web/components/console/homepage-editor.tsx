@@ -31,7 +31,6 @@ import {
   onOffer,
   themeOrder,
 } from "@/lib/homepage";
-import { MoreNav } from "./console-nav";
 import { LeaveGuard } from "./leave-guard";
 import { messageOf } from "./message-of";
 
@@ -87,7 +86,6 @@ export function HomepageEditor() {
   if (data) return <Editor {...data} />;
   return (
     <>
-      <MoreNav />
       <div className="ahd">
         <h1 className="h1">Homepage</h1>
       </div>
@@ -219,7 +217,6 @@ function Editor({ homepage, products, branches }: Data) {
   return (
     <div inert={status === "saving"}>
       <LeaveGuard active={status === "edited"} />
-      <MoreNav />
       <div className="ahd">
         <h1 className="h1">Homepage</h1>
         <div className="row">

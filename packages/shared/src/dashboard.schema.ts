@@ -32,9 +32,10 @@ export type DashboardOrder = {
 
 export type DashboardActivity = {
   at: string;
-  /** placed: the customer placed the order. */
-  type: OrderEventType | "placed";
-  number: string;
+  /** placed: the customer placed the order. message: an enquiry came in. news: an article went out. */
+  type: OrderEventType | "placed" | "message" | "news";
+  /** The order it is about. Null for a message or news. */
+  number: string | null;
   who: string;
   detail: string | null;
 };
@@ -50,7 +51,15 @@ export type Dashboard = {
     ready: number;
     withDriver: number;
     enquiries: number;
+    outOfStock: number;
+    /** Homepage banners that end within three days. */
+    ending: number;
   };
+  /** When the oldest of each was placed, or sent for messages. Null when none is waiting. */
+  oldest: Record<
+    "toConfirm" | "toCheck" | "refundDue" | "ready" | "withDriver" | "enquiries",
+    string | null
+  >;
   /**
    * Sales count orders delivered or picked up, on the day they were handed over. Cancelled orders
    * and test card payments never count. `prev` is the period just before, as long.
@@ -60,7 +69,9 @@ export type Dashboard = {
     prevSalesCents: number;
     delivered: number;
     prevDelivered: number;
-    deliveryCents: number;
+    /** Only known for items that had a cost when they were ordered, out of coveredCents of sales. */
+    profitCents: number;
+    coveredCents: number;
     /** Orders placed in the period, and how many of them were cancelled. */
     placed: number;
     cancelled: number;
@@ -80,8 +91,48 @@ export type Dashboard = {
     sold: number;
     cents: number;
   }[];
-  /** Orders placed in the period, by district or pickup branch. Most first. */
-  places: { name: string; pickup: boolean; orders: number }[];
+  /** Delivery orders placed in the period and not cancelled. Most first, like every list here. */
+  regions: { name: string; orders: number; districts: { name: string; orders: number }[] }[];
+  pickups: number;
+  /**
+   * People who ordered in the period, told apart by phone number. Cancelled orders don't count.
+   * `fresh` never ordered before it.
+   */
+  customers: {
+    fresh: number;
+    back: number;
+    /** What they ordered in the period, items only. */
+    top: { name: string; phone: string; orders: number; cents: number; fresh: boolean }[];
+  };
+  shop: {
+    shown: number;
+    onOffer: number;
+    /** Products with a version that has no cost price. */
+    noCost: { count: number; firstId: string | null };
+  };
+  branches: {
+    id: string;
+    name: string;
+    city: string;
+    openDays: number[];
+    opensAt: string | null;
+    closesAt: string | null;
+    products: number;
+    /** Pickup orders placed in the period. */
+    pickups: number;
+  }[];
+  messages: {
+    /** Waiting longest first. */
+    waiting: { id: string; name: string; about: string; at: string }[];
+    /** For messages sent in the period and answered. */
+    answerMinutes: number | null;
+  };
+  website: {
+    /** What shoppers see on the homepage now. */
+    banners: { name: string; endsAt: string | null }[];
+    featured: number;
+    news: { title: string; at: string } | null;
+  };
   /** Orders placed in the period: how far they got, and how long each step took on average. */
   flow: {
     placed: number;

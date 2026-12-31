@@ -11,7 +11,6 @@ import { Pic } from "@/components/fx/pic";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { hoursText, mapLink, readPosition, week } from "@/lib/branches";
 import { uploadPhoto } from "@/lib/upload-photo";
-import { MoreNav } from "./console-nav";
 import { FileButton } from "./file-button";
 import { LeaveGuard } from "./leave-guard";
 import { messageOf } from "./message-of";
@@ -245,7 +244,6 @@ function Editor({ branch }: { branch: AdminBranch | null }) {
 
   return (
     <>
-      <MoreNav />
       <form ref={page} noValidate inert={status === "saving"} onSubmit={(e) => void save(e)}>
         <LeaveGuard active={status === "edited" || uploading} />
         <div className="savebar">

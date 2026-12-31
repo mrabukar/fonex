@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   cancelReasons,
@@ -15,21 +15,27 @@ import { Icon, type IconName } from "@/components/fx/icon";
 import { Pic } from "@/components/fx/pic";
 import { useDismiss } from "@/components/fx/use-dismiss";
 import { apiClient } from "@/lib/api-client";
+import { openText } from "@/lib/branches";
 import { date, plural, price, total, weekday } from "@/lib/format";
 import { agoText, phoneText } from "@/lib/orders";
 import { useNow } from "@/lib/use-now";
 import { usePoll } from "@/lib/use-poll";
+import { CustomerMap } from "./customer-map";
 import { messageOf } from "./message-of";
 import { SearchBox } from "./search-box";
+import { Shopfront } from "./shopfront";
+import { Stat, Tile, type Tone, Waves } from "./tile";
 
 const PATH = "/api/admin/dashboard";
+const NO_REGIONS: Figures["regions"] = [];
 const dollars = (cents: number) => cents / 100;
 const money = (cents: number) => total(dollars(cents));
 
-const periods: { value: DashboardPeriod; label: string; before: string }[] = [
+type Period = { value: DashboardPeriod; label: string; before: string };
+const periods: Period[] = [
   { value: "today", label: "Today", before: "yesterday at this time" },
-  { value: "7", label: "7 days", before: "the 7 days before" },
-  { value: "30", label: "30 days", before: "the 30 days before" },
+  { value: "7", label: "Last 7 days", before: "the 7 days before" },
+  { value: "30", label: "Last 30 days", before: "the 30 days before" },
   { value: "month", label: "This month", before: "the same days last month" },
 ];
 
@@ -65,21 +71,18 @@ export function Dashboard() {
   const named = periods.find((p) => p.value === period)!;
 
   return (
-    <div className="dsh">
-      <div className="ahd dsh-hd">
+    <div className="dsb">
+      <div className="ahd dsb-hd">
         <div>
-          <h1 className="h1">Dashboard</h1>
+          <h1 className="h1">{now ? greeting(now) : "Dashboard"}</h1>
           <p className="mut" style={{ marginTop: 6, minHeight: 23 }}>
             {now && `${weekday(now.toISOString(), "long")}, ${date(now.toISOString())}`}
           </p>
         </div>
-        <div className="dsh-tools">
-          <Finder />
-        </div>
+        <Finder />
       </div>
-
       {error && (
-        <div className="row wr" role="alert" style={{ marginBottom: 20 }}>
+        <div className="row wr" role="alert" style={{ margin: "20px 0 0" }}>
           <p className="hint e">{error}</p>
           <button type="button" className="btn sec2 s" onClick={load}>
             Try again
@@ -87,100 +90,174 @@ export function Dashboard() {
         </div>
       )}
 
-      <section className="dsh-hero">
-        <div className={stale ? "dsh-hero-main busy" : "dsh-hero-main"} aria-busy={stale}>
-          <div className="dsh-seg" role="group" aria-label="Period">
-            {periods.map((p) => (
-              <button
-                key={p.value}
-                type="button"
-                className={p.value === period ? "on" : undefined}
-                aria-pressed={p.value === period}
-                onClick={() => setPeriod(p.value)}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-          <Sales figures={figures} named={named} now={now} />
+      <div className={stale ? "dsb-body busy" : "dsb-body"} aria-busy={stale}>
+        <div className="dsb-wall">
+          <Sales figures={figures} named={named} onPick={setPeriod} />
+          <Waiting figures={figures} now={now} />
+          <MainFigures figures={figures} before={named.before} />
         </div>
-        <Waiting counts={figures?.counts} />
-      </section>
-
-      <div className={stale ? "dsh-body busy" : "dsh-body"} aria-busy={stale}>
-        <Tiles figures={figures} before={named.before} />
-
-        <div className="dsh-g2">
-          <SalesChart figures={figures} before={named.before} now={now} />
-          <MoneyIn figures={figures} />
+        <div className="dsb-row">
+          <Where figures={figures} />
+          <Customers figures={figures} />
         </div>
-
-        <div className="dsh-g3">
-          <BestSellers figures={figures} />
-          <Places figures={figures} />
-          <Flow figures={figures} />
-        </div>
-
-        <div className="dsh-g3">
+        <Shelf figures={figures} />
+        <div className="dsb-row">
+          <Orders figures={figures} />
           <ToCall figures={figures} now={now} />
+        </div>
+        <Street figures={figures} now={now} />
+        <div className="dsb-row three">
+          <Shop figures={figures} />
+          <div className="dsb-stack">
+            <Messages figures={figures} now={now} />
+            <Website figures={figures} now={now} />
+          </div>
           <Activity figures={figures} now={now} />
-          <section className="dsh-card">
-            <h2 className="dsh-h">Finish the shop</h2>
-            {figures && <ToFinish todo={figures.todo} />}
-          </section>
         </div>
       </div>
     </div>
   );
 }
 
-function Waiting({ counts }: { counts: Figures["counts"] | undefined }) {
-  const items = [
+/** "2 days", for how long something has waited. */
+function waited(at: string, now: Date) {
+  const minutes = Math.max(1, Math.floor((now.getTime() - new Date(at).getTime()) / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 24 * 60) return plural(Math.floor(minutes / 60), "hour");
+  return plural(Math.floor(minutes / (24 * 60)), "day");
+}
+
+type WaitingRow = {
+  href: string;
+  icon: IconName;
+  tone: Tone;
+  value: number | undefined;
+  label: [string, string];
+  since?: string | null;
+  due?: boolean;
+};
+
+/** More kinds of work than this wait behind "View all". */
+const WAITING = 4;
+
+/** Only what is really waiting. Red is for what a customer waits for. */
+function Waiting({ figures, now }: { figures: Figures | null; now: Date | null }) {
+  const c = figures?.counts;
+  const old = figures?.oldest;
+  const [all, setAll] = useState(false);
+  const every: WaitingRow[] = [
     {
       href: "/admin/orders?stage=to_confirm",
-      value: counts?.toConfirm,
-      one: "to confirm",
+      icon: "clipboard",
+      tone: "red",
+      value: c?.toConfirm,
+      label: ["Order to confirm", "Orders to confirm"],
+      since: old?.toConfirm,
       due: true,
     },
     {
       href: "/admin/orders?pay=checking",
-      value: counts?.toCheck,
-      one: "payment to check",
-      many: "payments to check",
+      icon: "card",
+      tone: "red",
+      value: c?.toCheck,
+      label: ["Payment to check", "Payments to check"],
+      since: old?.toCheck,
       due: true,
     },
     {
       href: "/admin/orders?pay=refund_due",
-      value: counts?.refundDue,
-      one: "refund to send",
-      many: "refunds to send",
+      icon: "back",
+      tone: "red",
+      value: c?.refundDue,
+      label: ["Refund to send", "Refunds to send"],
+      since: old?.refundDue,
       due: true,
     },
-    { href: "/admin/orders?stage=ready", value: counts?.ready, one: "ready to send" },
-    { href: "/admin/orders?stage=with_driver", value: counts?.withDriver, one: "out for delivery" },
-    { href: "/admin/enquiries", value: counts?.enquiries, one: "enquiry", many: "enquiries" },
+    {
+      href: "/admin/enquiries",
+      icon: "chat",
+      tone: "green",
+      value: c?.enquiries,
+      label: ["Message to answer", "Messages to answer"],
+      since: old?.enquiries,
+      due: true,
+    },
+    {
+      href: "/admin/orders?stage=ready",
+      icon: "send",
+      tone: "blue",
+      value: c?.ready,
+      label: ["Order ready to send", "Orders ready to send"],
+      since: old?.ready,
+    },
+    {
+      href: "/admin/orders?stage=with_driver",
+      icon: "truck",
+      tone: "orange",
+      value: c?.withDriver,
+      label: ["Out for delivery", "Out for delivery"],
+      since: old?.withDriver,
+    },
+    {
+      href: "/admin/products?filter=out",
+      icon: "box",
+      tone: "violet",
+      value: c?.outOfStock,
+      label: ["Product out of stock", "Products out of stock"],
+    },
+    {
+      href: "/admin/homepage",
+      icon: "image",
+      tone: "violet",
+      value: c?.ending,
+      label: ["Homepage banner ending soon", "Homepage banners ending soon"],
+    },
   ];
-  const idle = counts && items.every((i) => !i.value);
+  const rows = every.filter((row) => row.value);
+  const shown = all ? rows : rows.slice(0, WAITING);
   return (
-    <nav className="dsh-now" aria-label="Waiting on you">
-      <span className="dsh-now-l">Waiting on you</span>
-      {idle ? (
-        <p className="dsh-now-calm">
-          <Icon name="check" size={18} />
-          Nothing right now. Every order and enquiry is handled.
-        </p>
-      ) : (
-        items.map((i) => (
-          <Link
-            key={i.href}
-            href={i.href}
-            className={i.due && i.value ? "hot" : i.value === 0 ? "zero" : undefined}
-          >
-            <span>{capital(i.value === 1 ? i.one : (i.many ?? i.one))}</span>
-            <b>{i.value ?? "–"}</b>
+    <nav className="dsb-wait" aria-label="Waiting on you">
+      <div className="top">
+        <Tile icon="bell" tone="violet" />
+        <h2>Waiting on you</h2>
+        {rows.length > WAITING ? (
+          <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? "Show less" : `View all ${rows.length}`}
+          </button>
+        ) : (
+          <Link href="/admin/orders">
+            View all
+            <Icon name="arrow" size={16} />
           </Link>
-        ))
+        )}
+      </div>
+      {figures && rows.length === 0 && (
+        <p className="calm">
+          <Icon name="check" size={18} />
+          Nothing right now. Everything is handled.
+        </p>
       )}
+      {shown.map((row) => {
+        const one = row.value === 1;
+        const verb = row.href === "/admin/enquiries" ? "sent" : "ordered";
+        return (
+          <Link key={row.href} href={row.href} className="job">
+            <Tile icon={row.icon} tone={row.tone} />
+            <b className={row.due ? "due" : undefined}>{row.value}</b>
+            <span>
+              {row.label[one ? 0 : 1]}
+              {row.since && now && (
+                <small>
+                  {one ? capital(verb) : `Oldest ${verb}`} {waited(row.since, now)} ago
+                </small>
+              )}
+            </span>
+            <i className="go">
+              <Icon name="right" size={16} />
+            </i>
+          </Link>
+        );
+      })}
     </nav>
   );
 }
@@ -189,7 +266,7 @@ type Note = { text: string; tone: "" | "up" | "dn" } | null;
 
 /** "Up 18% on the 7 days before". Empty when there is nothing to compare. */
 function change(now: number, before: number, against: string, unit: "money" | "count"): Note {
-  if (before === 0) return now === 0 ? null : { text: `Nothing ${against}`, tone: "" };
+  if (before === 0) return now === 0 ? null : { text: `Nothing ${against}`, tone: "up" };
   const diff = now - before;
   if (unit === "count") {
     if (diff === 0) return { text: `Same as ${against}`, tone: "" };
@@ -224,129 +301,176 @@ const salesOf: Record<DashboardPeriod, string> = {
 function Sales({
   figures,
   named,
-  now,
+  onPick,
 }: {
   figures: Figures | null;
-  named: (typeof periods)[number];
-  now: Date | null;
+  named: Period;
+  onPick: (period: DashboardPeriod) => void;
 }) {
   const f = figures?.figures;
   const note = f ? change(f.salesCents, f.prevSalesCents, named.before, "money") : null;
-  const buckets = figures?.buckets ?? [];
-  // Today runs by the hour: the hours still to come are left off the line.
-  const upTo = figures?.hourly && now ? hourOf(now) + 1 : buckets.length;
-  const shown = buckets.slice(0, upTo);
   return (
-    <>
-      <p className="dsh-hero-l">
-        {now ? `${greeting(now)}. ` : ""}
-        {salesOf[named.value]}
-      </p>
-      <p className="dsh-hero-v">{f ? money(f.salesCents) : "–"}</p>
-      <span className={`dsh-pill ${note?.tone ?? ""}`}>
-        {note?.text ?? (f ? "Nothing to compare yet" : "\u00a0")}
-      </span>
-      <div className="dsh-hero-spark">
-        <Spark values={shown.map((b) => b.salesCents)} before={shown.map((b) => b.prevCents)} />
-      </div>
-    </>
-  );
-}
-
-/** A small line of the period, with the period before dashed behind it. */
-function Spark({ values, before }: { values: number[]; before?: number[] }) {
-  const id = useId();
-  if (values.length < 2) return null;
-  const top = Math.max(1, ...values, ...(before ?? []));
-  const points = (v: number[]) =>
-    v.map((y, i) => `${(i / (v.length - 1)) * 100},${96 - (y / top) * 88}`).join(" ");
-  const last = values[values.length - 1];
-  return (
-    <div className="spark">
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="currentColor" stopOpacity="0.28" />
-            <stop offset="1" stopColor="currentColor" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        {before && <polyline className="pv" points={points(before)} />}
-        <polygon points={`0,100 ${points(values)} 100,100`} fill={`url(#${id})`} />
-        <polyline className="cv" points={points(values)} />
-      </svg>
-      <i style={{ top: `${96 - (last / top) * 88}%` }} />
-    </div>
-  );
-}
-
-function Tiles({ figures, before }: { figures: Figures | null; before: string }) {
-  const f = figures?.figures;
-  const average = f && f.delivered ? f.salesCents / f.delivered : null;
-  const prevAverage = f && f.prevDelivered ? f.prevSalesCents / f.prevDelivered : null;
-  const tiles: {
-    key: string;
-    icon: IconName;
-    label: string;
-    value: string;
-    note: Note;
-    spark?: number[];
-  }[] = [
-    {
-      key: "ok",
-      icon: "check",
-      label: "Orders delivered",
-      value: f ? String(f.delivered) : "–",
-      note: f ? change(f.delivered, f.prevDelivered, before, "count") : null,
-      spark: figures?.hourly ? undefined : figures?.buckets.map((b) => b.orders),
-    },
-    {
-      key: "avg",
-      icon: "tag",
-      label: "Average order",
-      value: average === null ? "–" : money(average),
-      note:
-        average !== null && prevAverage !== null
-          ? change(average, prevAverage, before, "money")
-          : null,
-    },
-    {
-      key: "no",
-      icon: "x",
-      label: "Cancelled",
-      value: f ? (f.placed ? `${f.cancelled} of ${f.placed}` : "0") : "–",
-      note: f?.topReason
-        ? { text: `Most often: ${f.topReason.toLowerCase()}`, tone: "" }
-        : f && f.cancelled === 0
-          ? { text: "None cancelled", tone: "" }
-          : null,
-    },
-    {
-      key: "fee",
-      icon: "truck",
-      label: "Delivery fees",
-      value: f ? money(f.deliveryCents) : "–",
-      note: { text: "Not in sales", tone: "" },
-    },
-  ];
-  return (
-    <section className="dsh-tiles" aria-label="This period">
-      {tiles.map((t) => (
-        <div key={t.key} className={`dsh-tile ${t.key}`}>
-          <span className="ic" aria-hidden="true">
-            <Icon name={t.icon} size={17} strokeWidth={2.4} />
-          </span>
-          <span className="lb">{t.label}</span>
-          <b>{t.value}</b>
-          <span className={`nt ${t.note?.tone ?? ""}`}>{t.note?.text ?? "\u00a0"}</span>
-          {t.spark && t.spark.some((v) => v > 0) && <Spark values={t.spark} />}
+    <section className="dsb-sales">
+      <Waves />
+      <div className="top">
+        <i className="dsb-tile">
+          <Icon name="chart" size={30} strokeWidth={2} />
+        </i>
+        <div className="grow">
+          <h2>{salesOf[named.value]}</h2>
+          <p className="dsb-total">
+            <b>{f ? money(f.salesCents) : "–"}</b>
+            <span>
+              {note?.tone && (
+                <i className={note.tone}>
+                  <Icon name={note.tone === "up" ? "up" : "downArrow"} size={13} strokeWidth={3} />
+                </i>
+              )}
+              {note?.text ?? (f ? "Nothing to compare yet" : "")}
+            </span>
+          </p>
         </div>
-      ))}
+        <PeriodPicker named={named} onPick={onPick} />
+      </div>
+      <SalesChart figures={figures} before={named.before} />
     </section>
   );
 }
 
+/** Changes the period of the whole page. */
+function PeriodPicker({
+  named,
+  onPick,
+}: {
+  named: Period;
+  onPick: (period: DashboardPeriod) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss<HTMLDivElement>(open, () => setOpen(false));
+  return (
+    <div className="dsb-period" ref={ref}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`Period: ${named.label}`}
+        onClick={() => setOpen(!open)}
+      >
+        {named.label}
+        <Icon name="down" size={16} />
+      </button>
+      {open && (
+        <div className="pop" role="group" aria-label="Period">
+          {periods.map((p) => (
+            <button
+              key={p.value}
+              type="button"
+              aria-pressed={p.value === named.value}
+              onClick={() => {
+                onPick(p.value);
+                setOpen(false);
+              }}
+            >
+              {p.label}
+              {p.value === named.value && <Icon name="check" size={16} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MainFigures({ figures, before }: { figures: Figures | null; before: string }) {
+  const f = figures?.figures;
+  const customers = figures?.customers;
+  const [wallets, setWallets] = useState(false);
+  const ref = useDismiss<HTMLDivElement>(wallets, () => setWallets(false));
+  const paid = figures?.moneyIn ?? [];
+  const sum = paid.reduce((s, r) => s + r.cents, 0);
+  // Sales without one cost price: the profit can't be known yet.
+  const costFor = f?.salesCents && !f.coveredCents ? figures?.shop.noCost.firstId : null;
+  const delivered = f ? change(f.delivered, f.prevDelivered, before, "count") : null;
+  return (
+    <div className="dsb-figs">
+      <Stat
+        icon="trend"
+        tone="violet"
+        title="Profit"
+        href={costFor ? `/admin/products/${costFor}#cost` : "/admin/report"}
+        open={costFor ? "Add cost prices" : "Open the report"}
+      >
+        {costFor ? (
+          <>
+            <Link className="ask" href={`/admin/products/${costFor}#cost`}>
+              Add cost prices
+            </Link>
+            <span>Then your profit shows here</span>
+          </>
+        ) : (
+          <>
+            <b>{f && (f.coveredCents || !f.salesCents) ? money(f.profitCents) : "–"}</b>
+            <span>
+              {!f || !f.salesCents
+                ? "Before rent and salaries"
+                : f.coveredCents
+                  ? `On ${money(f.coveredCents)} of sales with a cost`
+                  : "Orders from before you added costs"}
+            </span>
+          </>
+        )}
+      </Stat>
+      <div className="dsb-money" ref={ref}>
+        <Stat
+          icon="wallet"
+          tone="green"
+          title="Money in"
+          href="/admin/payments"
+          open="Open the payments"
+        >
+          <b>{figures ? money(sum) : "–"}</b>
+          {sum > 0 ? (
+            <button
+              type="button"
+              className="share"
+              aria-expanded={wallets}
+              onClick={() => setWallets(!wallets)}
+            >
+              {Math.round((paid[0].cents / sum) * 100)}%{" "}
+              {paid[0].method === "on_delivery"
+                ? "on delivery or pickup"
+                : `by ${methodName(paid[0].method)}`}
+              <Icon name="down" size={14} />
+            </button>
+          ) : (
+            <span>{figures && "No money arrived in this period"}</span>
+          )}
+        </Stat>
+        {wallets && figures && sum > 0 && (
+          <Wallets rows={paid} sum={sum} refunds={figures.refundsCents} />
+        )}
+      </div>
+      <Stat icon="people" tone="blue" title="Customers" href="#customers" open="See who ordered">
+        <b>{customers ? customers.fresh + customers.back : "–"}</b>
+        <span className={customers?.fresh ? "live" : undefined}>
+          {customers && `${customers.fresh} new, ${customers.back} came back`}
+        </span>
+      </Stat>
+      <Stat
+        icon="truck"
+        tone="orange"
+        title="Orders delivered"
+        href="/admin/orders?stage=delivered"
+        open="Open the delivered orders"
+      >
+        <b>{f?.delivered ?? "–"}</b>
+        <span>{delivered?.text ?? (f && "None in the period before")}</span>
+      </Stat>
+    </div>
+  );
+}
+
 /** Rounds the top of the scale up to something that splits into three even steps. */
-function scaleTop(highest: number) {
+export function scaleTop(highest: number) {
   if (highest <= 0) return 30;
   const step = 10 ** Math.floor(Math.log10(highest / 3)) / 2;
   return Math.ceil(highest / 3 / step) * step * 3;
@@ -369,16 +493,11 @@ const hourOf = (at: Date) =>
   );
 const shortDate = (iso: string) => date(iso).replace(/ \d{4}$/, "");
 
-function SalesChart({
-  figures,
-  before,
-  now,
-}: {
-  figures: Figures | null;
-  before: string;
-  now: Date | null;
-}) {
+function SalesChart({ figures, before }: { figures: Figures | null; before: string }) {
   const buckets = figures?.buckets ?? [];
+  const best = Math.max(0, ...buckets.map((b) => b.salesCents));
+  const bestAt = best > 0 ? buckets.findIndex((b) => b.salesCents === best) : -1;
+  const soldBefore = buckets.some((b) => b.prevCents > 0);
   const hourly = figures?.hourly ?? false;
   const many = buckets.length > 7;
   const top = scaleTop(
@@ -390,14 +509,9 @@ function SalesChart({
     return i % 7 === 0 ? shortDate(iso) : "";
   };
   const when = (iso: string) => (hourly ? `${hour(iso)} today` : date(iso));
-  const current = hourly ? (now ? hourOf(now) : -1) : buckets.length - 1;
 
   return (
-    <section className="dsh-card">
-      <div className="row between">
-        <h2 className="dsh-h">{hourly ? "Sales by hour" : "Sales by day"}</h2>
-        <span className="sm mut">Delivered orders, items only</span>
-      </div>
+    <>
       <div className="dsh-plot">
         <div className="axis" aria-hidden="true">
           {[3, 2, 1, 0].map((n) => (
@@ -409,11 +523,15 @@ function SalesChart({
             <button
               key={b.at}
               type="button"
-              className={i === current ? "slot now" : "slot"}
+              className="slot"
               aria-label={`${when(b.at)}: ${money(b.salesCents)}, ${plural(b.orders, "order")}. Before: ${money(b.prevCents)}`}
             >
-              <span className="pv" style={{ height: `${(dollars(b.prevCents) / top) * 100}%` }} />
-              <span className="cv" style={{ height: `${(dollars(b.salesCents) / top) * 100}%` }} />
+              {soldBefore && (
+                <span className="pv" style={{ height: `${(dollars(b.prevCents) / top) * 100}%` }} />
+              )}
+              <span className="cv" style={{ height: `${(dollars(b.salesCents) / top) * 100}%` }}>
+                {i === bestAt && <span className="flag">{money(b.salesCents)}</span>}
+              </span>
               <span className="tip">
                 <b>{money(b.salesCents)}</b> {when(b.at)}, {plural(b.orders, "order")}
                 <br />
@@ -425,60 +543,50 @@ function SalesChart({
         </div>
       </div>
       <div className="dsh-key">
-        <span className="cv">{hourly ? "Today" : "This period"}</span>
-        <span className="pv">{capital(before)}</span>
-        <span className="td">{hourly ? "This hour" : "Today"}</span>
+        {soldBefore && <span className="cv">{hourly ? "Today" : "This period"}</span>}
+        {soldBefore && <span className="pv">{capital(hourly ? "yesterday" : before)}</span>}
+        <span className="plain">Delivered orders, items only</span>
       </div>
-    </section>
+    </>
   );
 }
 
-function MoneyIn({ figures }: { figures: Figures | null }) {
-  const rows = figures?.moneyIn ?? [];
-  const sum = rows.reduce((s, r) => s + r.cents, 0);
-  const refunds = figures?.refundsCents ?? 0;
+function Wallets({
+  rows,
+  sum,
+  refunds,
+}: {
+  rows: Figures["moneyIn"];
+  sum: number;
+  refunds: number;
+}) {
   // The ring is 100 long, so each wallet's share is its length.
   const gap = rows.length > 1 ? 1 : 0;
-  let at = 0;
-  const arcs = rows.map((r) => {
-    const share = (r.cents / sum) * 100;
-    const arc = { method: r.method, length: Math.max(0.5, share - gap), offset: 25 - at };
-    at += share;
-    return arc;
+  const arcs = rows.map((r, i) => {
+    const before = rows.slice(0, i).reduce((s, other) => s + other.cents, 0);
+    return {
+      method: r.method,
+      length: Math.max(0.5, (r.cents / sum) * 100 - gap),
+      offset: 25 - (before / sum) * 100,
+    };
   });
   return (
-    <section className="dsh-card">
-      <div className="row between">
-        <h2 className="dsh-h">Money in</h2>
-        <Link href="/admin/payments" className="link sm">
-          Payments
-        </Link>
-      </div>
+    <div className="pop dsb-wallets" role="group" aria-label="Money in, by wallet">
       <div className="dsh-ring">
         <svg viewBox="0 0 42 42" aria-hidden="true">
           <circle cx="21" cy="21" r="15.9155" className="bg" />
-          {sum > 0 &&
-            arcs.map((a) => (
-              <circle
-                key={a.method}
-                cx="21"
-                cy="21"
-                r="15.9155"
-                stroke={methodColour[a.method]}
-                strokeDasharray={`${a.length} ${100 - a.length}`}
-                strokeDashoffset={a.offset}
-              />
-            ))}
+          {arcs.map((a) => (
+            <circle
+              key={a.method}
+              cx="21"
+              cy="21"
+              r="15.9155"
+              stroke={methodColour[a.method]}
+              strokeDasharray={`${a.length} ${100 - a.length}`}
+              strokeDashoffset={a.offset}
+            />
+          ))}
         </svg>
-        <div>
-          <p className="dsh-sum">{figures ? money(sum) : "–"}</p>
-          <p className="sm mut">
-            {figures && sum === 0 ? "No money arrived in this period" : "Received in this period"}
-          </p>
-          {refunds > 0 && <p className="sm neg">−{money(refunds)} sent back in refunds</p>}
-        </div>
-      </div>
-      {sum > 0 && (
         <ul className="dsh-list">
           {rows.map((r) => (
             <li key={r.method}>
@@ -491,70 +599,325 @@ function MoneyIn({ figures }: { figures: Figures | null }) {
             </li>
           ))}
         </ul>
-      )}
+      </div>
+      <p className="row between sm">
+        <span className="neg">{refunds > 0 && `−${money(refunds)} sent back in refunds`}</span>
+        <Link href="/admin/payments" className="link">
+          All payments
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+/** A part of the page, with a link to where its work is done. */
+function Part({
+  title,
+  id,
+  href,
+  link,
+  paint,
+  children,
+}: {
+  title: string;
+  id?: string;
+  href?: string;
+  link?: string;
+  /** The colour of its wall. Without one it stays on the white page. */
+  paint?: "sea" | "mint" | "sand";
+  children: React.ReactNode;
+}) {
+  return (
+    <section id={id} className={paint ? `dsb-part dsb-paint ${paint}` : "dsb-part"}>
+      <div className="row between">
+        <h2 className="dsh-h">{title}</h2>
+        {href && (
+          <Link href={href} className="link sm">
+            {link}
+          </Link>
+        )}
+      </div>
+      {children}
     </section>
   );
 }
 
-function BestSellers({ figures }: { figures: Figures | null }) {
-  const sales = figures?.figures.salesCents ?? 0;
+const None = ({ children }: { children: React.ReactNode }) => <p className="mut sm">{children}</p>;
+
+function Where({ figures }: { figures: Figures | null }) {
+  const [open, setOpen] = useState("");
+  const regions = figures?.regions ?? NO_REGIONS;
+  const region = regions.find((r) => r.name === open);
+  const rows = region ? region.districts : regions;
+  const most = Math.max(1, ...rows.map((r) => r.orders));
   return (
-    <section className="dsh-card">
-      <div className="row between">
-        <h2 className="dsh-h">Best sellers</h2>
-        <span className="sm mut">Share of sales</span>
+    <Part
+      title="Where your customers are"
+      href="/admin/delivery"
+      link="Delivery prices"
+      paint="sea"
+    >
+      <div className="dsb-where">
+        <CustomerMap regions={regions} open={open} onOpen={setOpen} />
+        <div>
+          {region && (
+            <button type="button" className="link sm back" onClick={() => setOpen("")}>
+              <Icon name="back" size={15} />
+              All regions
+            </button>
+          )}
+          {region && <h3>{region.name}</h3>}
+          {figures && regions.length === 0 && <None>No delivery orders in this period.</None>}
+          <ul className="dsb-bars">
+            {rows.slice(0, 6).map((r) => {
+              const line = (
+                <>
+                  <span>{r.name}</span>
+                  <b>{r.orders}</b>
+                  <span className="dsh-meter">
+                    <i
+                      className={r.orders === most ? "most" : undefined}
+                      style={{ width: `${(r.orders / most) * 100}%` }}
+                    />
+                  </span>
+                </>
+              );
+              return (
+                <li key={r.name}>
+                  {region ? (
+                    <div>{line}</div>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`${r.name}, ${plural(r.orders, "order")}. Show its districts`}
+                      onClick={() => setOpen(r.name)}
+                    >
+                      {line}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {rows.length > 6 && (
+            <p className="sm mut">
+              And {plural(rows.length - 6, region ? "more district" : "more region")}
+            </p>
+          )}
+          {!region && figures && figures.pickups > 0 && (
+            <p className="sm mut">{plural(figures.pickups, "order")} for pickup at a branch</p>
+          )}
+        </div>
       </div>
-      {figures && figures.best.length === 0 && (
-        <p className="mut sm">Nothing delivered in this period.</p>
+    </Part>
+  );
+}
+
+/** The most people drawn. With more customers, one figure stands for several. */
+const CROWD = 24;
+
+function Crowd({ back, fresh }: { back: number; fresh: number }) {
+  const each = Math.ceil((back + fresh) / CROWD);
+  const drawn = (people: number) => Math.ceil(people / each);
+  return (
+    <>
+      <div className="dsb-crowd" aria-hidden="true">
+        {Array.from({ length: drawn(back) + drawn(fresh) }, (_, i) => (
+          <svg key={i} viewBox="0 0 17 30" className={i < drawn(back) ? undefined : "new"}>
+            <circle cx="8.5" cy="6" r="5.5" />
+            <path d="M0 30V21a8.5 8.5 0 0 1 17 0v9z" />
+          </svg>
+        ))}
+      </div>
+      <p className="dsb-crowd-key">
+        <span>{back} came back</span>
+        <span className="new">{fresh} new</span>
+      </p>
+      {each > 1 && <p className="sm mut">One figure is about {each} people.</p>}
+    </>
+  );
+}
+
+function Customers({ figures }: { figures: Figures | null }) {
+  const c = figures?.customers;
+  const all = c ? c.fresh + c.back : 0;
+  return (
+    <Part title="Customers" id="customers">
+      {c && all === 0 && <None>Nobody ordered in this period.</None>}
+      {c && all > 0 && (
+        <>
+          <Crowd back={c.back} fresh={c.fresh} />
+          <ul className="dsh-list">
+            {c.top.map((p) => (
+              <li key={p.phone}>
+                <span className="grow">
+                  <Link href={`/admin/orders?q=${encodeURIComponent(p.phone)}`} className="nm2">
+                    {p.name}
+                  </Link>
+                  <span className="sm mut">
+                    {plural(p.orders, "order")}
+                    {p.fresh && ", new customer"}
+                  </span>
+                </span>
+                <b>{money(p.cents)}</b>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-      <ul className="dsh-list">
-        {figures?.best.map((b, i) => (
-          <li key={b.productId}>
-            <span className={i === 0 ? "rk one" : "rk"}>{i + 1}</span>
-            <span className="t" style={{ background: b.tile ?? "#EEF1FB" }}>
-              <Pic src={b.imageUrl || "/shop/logo.webp"} />
-            </span>
-            <span className="grow">
-              <Link href={`/admin/products/${b.productId}`} className="nm2">
-                {b.name}
+    </Part>
+  );
+}
+
+/** The best sellers on a shop shelf, with their price tags. */
+function Shelf({ figures }: { figures: Figures | null }) {
+  const best = figures?.best ?? [];
+  return (
+    <Part title="Best sellers" href="/admin/products" link="Products">
+      {figures && best.length === 0 ? (
+        <p className="dsb-shelf none">The shelf fills up when orders are delivered.</p>
+      ) : (
+        <ul className="dsb-shelf">
+          {best.map((b) => (
+            <li key={b.productId}>
+              <Link href={`/admin/products/${b.productId}`}>
+                <span className="price">
+                  <b>{price(dollars(b.cents))}</b>
+                  {b.sold} sold
+                </span>
+                <Pic src={b.imageUrl || "/shop/logo.webp"} />
+                <span className="nm2">{b.name}</span>
               </Link>
-              <span className="sm mut">{b.sold} sold</span>
-              <span className="dsh-meter">
-                <i style={{ width: `${sales ? (b.cents / sales) * 100 : 0}%` }} />
-              </span>
-            </span>
-            <b>{price(dollars(b.cents))}</b>
-          </li>
-        ))}
-      </ul>
-    </section>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Part>
   );
 }
 
-function Places({ figures }: { figures: Figures | null }) {
-  const places = figures?.places ?? [];
-  const most = Math.max(1, ...places.map((p) => p.orders));
+/** The most branches drawn. The Branches page has them all. */
+const STREET = 12;
+
+/** Each branch as a small shop: open ones show their goods, closed ones have the shutter down. */
+function Street({ figures, now }: { figures: Figures | null; now: Date | null }) {
+  const branches = figures?.branches ?? [];
   return (
-    <section className="dsh-card">
-      <div className="row between">
-        <h2 className="dsh-h">Where orders go</h2>
-        <span className="sm mut">Orders placed</span>
-      </div>
-      {figures && places.length === 0 && <p className="mut sm">No orders placed in this period.</p>}
-      <ul className="dsh-list">
-        {places.map((p) => (
-          <li key={`${p.pickup}-${p.name}`}>
-            <span className="grow">
-              <span className="nm2">{p.pickup ? `Pickup at ${p.name}` : p.name}</span>
-              <span className={p.pickup ? "dsh-meter amb" : "dsh-meter"}>
-                <i style={{ width: `${(p.orders / most) * 100}%` }} />
+    <Part title="Your branches right now" href="/admin/branches" link="All branches">
+      {figures && branches.length === 0 && <None>Shoppers don’t see a branch yet.</None>}
+      <ul className="dsb-street">
+        {branches.slice(0, STREET).map((b, i) => {
+          const hours = now && openText(b, now);
+          return (
+            <li key={b.id}>
+              <Link href={`/admin/branches/${b.id}`}>
+                <Shopfront place={i} state={hours ? (hours.open ? "open" : "closed") : "unknown"} />
+                <span className="nm2">{b.name === b.city ? b.name : `${b.name}, ${b.city}`}</span>
+              </Link>
+              <span className={hours?.open ? "sm dsb-open" : "sm mut"}>
+                {hours
+                  ? hours.text
+                      .replace(/^Open now, until/, "Open until")
+                      .replace(/^Closed now, o/, "O")
+                  : now && "No opening hours yet"}
               </span>
-            </span>
-            <b>{p.orders}</b>
+              <span className="sm mut">
+                {plural(b.products, "product")}, {plural(b.pickups, "pickup")}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {branches.length > STREET && (
+        <p className="sm mut">
+          And {plural(branches.length - STREET, "more branch", "more branches")}
+        </p>
+      )}
+    </Part>
+  );
+}
+
+function Shop({ figures }: { figures: Figures | null }) {
+  const shop = figures?.shop;
+  return (
+    <Part title="Your shop" href="/admin/products" link="Products" paint="sand">
+      <div className="dsb-counts">
+        <p>
+          <b>{shop?.shown ?? "–"}</b> products shoppers see
+        </p>
+        <p>
+          <b>{shop?.onOffer ?? "–"}</b> on offer
+        </p>
+      </div>
+      <h3>To finish</h3>
+      {figures && <ToFinish todo={figures.todo} noCost={figures.shop.noCost} />}
+    </Part>
+  );
+}
+
+function Messages({ figures, now }: { figures: Figures | null; now: Date | null }) {
+  const m = figures?.messages;
+  return (
+    <Part title="Messages" href="/admin/enquiries" link="Enquiries">
+      {m && m.waiting.length === 0 && <None>Every message is answered.</None>}
+      <ul className="dsb-bubbles">
+        {m?.waiting.slice(0, 3).map((row) => (
+          <li key={row.id}>
+            <Link href="/admin/enquiries">
+              <b>{row.name}</b>
+              <span>About {row.about}</span>
+              <span className="sm">{agoText(row.at, now)}</span>
+            </Link>
           </li>
         ))}
       </ul>
-    </section>
+      {m && m.answerMinutes !== null && (
+        <p className="sm mut dsb-note">
+          You answer in <b className="ink">{duration(m.answerMinutes)}</b> on average.
+        </p>
+      )}
+    </Part>
+  );
+}
+
+function Website({ figures, now }: { figures: Figures | null; now: Date | null }) {
+  const w = figures?.website;
+  return (
+    <Part title="On your website" href="/admin/homepage" link="Homepage">
+      {w && (
+        <ul className="dsh-list">
+          {w.banners.map((b) => (
+            <li key={b.name}>
+              <span className="grow">
+                <span className="nm2">{b.name}</span>
+                <span className="sm mut">
+                  {b.endsAt ? `In the banner until ${shortDate(b.endsAt)}` : "In the banner"}
+                </span>
+              </span>
+            </li>
+          ))}
+          {w.banners.length === 0 && (
+            <li>
+              <span className="grow mut">No banner of your own yet</span>
+            </li>
+          )}
+          <li>
+            <span className="grow">Featured products</span>
+            <b>{w.featured}</b>
+          </li>
+          <li>
+            <span className="grow">
+              <Link href="/admin/news" className="nm2">
+                {w.news?.title ?? "No news yet"}
+              </Link>
+              <span className="sm mut">
+                {w.news ? `Latest news, ${agoText(w.news.at, now)}` : "Write your first article"}
+              </span>
+            </span>
+          </li>
+        </ul>
+      )}
+    </Part>
   );
 }
 
@@ -570,72 +933,59 @@ function duration(minutes: number | null | undefined) {
   return plural(Math.round(hours / 24), "day");
 }
 
-const flowColours = ["#12144f", "#3a3fb0", "#5b4fd6", "#0f9d68"];
-
-function Flow({ figures }: { figures: Figures | null }) {
+function Orders({ figures }: { figures: Figures | null }) {
   const f = figures?.flow;
+  const sums = figures?.figures;
   const steps = [
-    { label: "Placed", value: f?.placed },
-    { label: "Confirmed", value: f?.confirmed, wait: f?.toConfirmMinutes, waitLabel: "to confirm" },
-    { label: "Sent", value: f?.sent, wait: f?.toSendMinutes, waitLabel: "to send" },
-    { label: "Delivered", value: f?.delivered, wait: f?.onRoadMinutes, waitLabel: "on the road" },
+    { label: "Placed", value: f?.placed, note: "" },
+    {
+      label: "Confirmed",
+      value: f?.confirmed,
+      note: `${duration(f?.toConfirmMinutes)} to confirm`,
+    },
+    { label: "Sent", value: f?.sent, note: `${duration(f?.toSendMinutes)} to send` },
+    { label: "Delivered", value: f?.delivered, note: `${duration(f?.onRoadMinutes)} on the road` },
   ];
-  const most = Math.max(1, f?.placed ?? 0);
   return (
-    <section className="dsh-card">
-      <div className="row between">
-        <h2 className="dsh-h">How orders move</h2>
-        <span className="sm mut">Average time</span>
-      </div>
+    <Part title="Orders" href="/admin/orders" link="All orders" paint="mint">
       {f && f.placed === 0 ? (
-        <p className="mut sm">No orders placed in this period.</p>
+        <None>No orders placed in this period.</None>
       ) : (
         <>
-          <ol className="dsh-fun">
-            {steps.map((s, i) => (
+          <ol className="dsb-steps">
+            {steps.map((s) => (
               <li key={s.label}>
-                <span
-                  className="bar"
-                  style={{
-                    width: `${Math.max(55, ((s.value ?? 0) / most) * 100)}%`,
-                    background: flowColours[i],
-                  }}
-                >
-                  <span>{s.label}</span>
-                  <b>{s.value ?? "–"}</b>
+                <span>{s.label}</span>
+                <b>{s.value ?? "–"}</b>
+                <span className="dsh-meter">
+                  <i style={{ width: `${f ? ((s.value ?? 0) / f.placed) * 100 : 0}%` }} />
                 </span>
-                <small>
-                  {s.waitLabel ? (
-                    <>
-                      <b>{duration(s.wait)}</b> {s.waitLabel}
-                    </>
-                  ) : null}
-                </small>
+                <span className="sm mut">{f && s.value ? s.note : ""}</span>
               </li>
             ))}
           </ol>
-          <p className="sm mut" style={{ marginTop: 14 }}>
-            Placed to delivered: <b className="ink">{duration(f?.totalMinutes)}</b> on average.
-            Pickups skip Sent.
+          <p className="sm mut dsb-note">
+            {f && f.totalMinutes !== null && (
+              <>
+                From placed to delivered in <b className="ink">{duration(f.totalMinutes)}</b> on
+                average. Pickups skip Sent.{" "}
+              </>
+            )}
+            {sums &&
+              (sums.cancelled
+                ? `${sums.cancelled} cancelled${sums.topReason ? `, most often: ${sums.topReason.toLowerCase()}` : ""}.`
+                : "None cancelled.")}
           </p>
         </>
       )}
-    </section>
+    </Part>
   );
 }
 
 function ToCall({ figures, now }: { figures: Figures | null; now: Date | null }) {
   return (
-    <section className="dsh-card">
-      <div className="row between">
-        <h2 className="dsh-h">Call to confirm</h2>
-        <Link href="/admin/orders?stage=to_confirm" className="link sm">
-          All
-        </Link>
-      </div>
-      {figures && figures.toCall.length === 0 && (
-        <p className="mut sm">Nobody is waiting for a call.</p>
-      )}
+    <Part title="Call to confirm" href="/admin/orders?stage=to_confirm" link="All">
+      {figures && figures.toCall.length === 0 && <None>Nobody is waiting for a call.</None>}
       <ul className="dsh-list">
         {figures?.toCall.map((o) => (
           <li key={o.number}>
@@ -666,7 +1016,7 @@ function ToCall({ figures, now }: { figures: Figures | null; now: Date | null })
           </li>
         ))}
       </ul>
-    </section>
+    </Part>
   );
 }
 
@@ -674,6 +1024,10 @@ function ToCall({ figures, now }: { figures: Figures | null; now: Date | null })
 function happened(a: DashboardActivity): [string, string] {
   const reason = cancelReasons.find((r) => a.detail?.startsWith(r));
   switch (a.type) {
+    case "message":
+      return [`${a.who} sent a message`, ""];
+    case "news":
+      return [`News went out: ${a.who}`, ""];
     case "placed":
       return [`${a.who} placed`, ""];
     case "confirmed":
@@ -706,6 +1060,10 @@ function happened(a: DashboardActivity): [string, string] {
 /** An icon and colour for each kind of event, so the feed reads at a glance. */
 function markOf(type: DashboardActivity["type"]): [IconName, string] {
   switch (type) {
+    case "message":
+      return ["chat", "#0e8ba0"];
+    case "news":
+      return ["news", "#5a6480"];
     case "placed":
       return ["plus", "#2b7fd0"];
     case "confirmed":
@@ -730,25 +1088,27 @@ function markOf(type: DashboardActivity["type"]): [IconName, string] {
 function Activity({ figures, now }: { figures: Figures | null; now: Date | null }) {
   const today = now ? date(now.toISOString()) : "";
   return (
-    <section className="dsh-card">
-      <h2 className="dsh-h">Latest activity</h2>
-      {figures && figures.activity.length === 0 && (
-        <p className="mut sm">Nothing has happened yet.</p>
-      )}
+    <Part title="What just happened">
+      {figures && figures.activity.length === 0 && <None>Nothing has happened yet.</None>}
       <ol className="dsh-feed">
-        {figures?.activity.map((a) => {
+        {figures?.activity.slice(0, 6).map((a) => {
           const [before, after] = happened(a);
           const mark = markOf(a.type);
           return (
-            <li key={`${a.at}-${a.type}-${a.number}`}>
+            <li key={`${a.at}-${a.type}-${a.number ?? a.who}`}>
               <span className="mk" style={{ background: mark[1] }} aria-hidden="true">
                 <Icon name={mark[0]} size={13} strokeWidth={2.6} />
               </span>
               <span>
-                {before}{" "}
-                <Link href={`/admin/orders/${a.number}`} className="link">
-                  {a.number}
-                </Link>
+                {before}
+                {a.number && (
+                  <>
+                    {" "}
+                    <Link href={`/admin/orders/${a.number}`} className="link">
+                      {a.number}
+                    </Link>
+                  </>
+                )}
                 {after}
                 <time dateTime={a.at}>{date(a.at) === today ? hour(a.at) : shortDate(a.at)}</time>
               </span>
@@ -756,13 +1116,13 @@ function Activity({ figures, now }: { figures: Figures | null; now: Date | null 
           );
         })}
       </ol>
-    </section>
+    </Part>
   );
 }
 
-function ToFinish({ todo }: { todo: Figures["todo"] }) {
+function ToFinish({ todo, noCost }: { todo: Figures["todo"]; noCost: Figures["shop"]["noCost"] }) {
   const { noPrice, noSpecs, noPhoto, untested } = todo;
-  if (noPrice + noSpecs.count + noPhoto.count + untested.length === 0)
+  if (noPrice + noSpecs.count + noPhoto.count + noCost.count + untested.length === 0)
     return <p className="mut sm">Nothing left to fix.</p>;
   return (
     <ul className="dsh-list">
@@ -786,6 +1146,12 @@ function ToFinish({ todo }: { todo: Figures["todo"] }) {
           action={noPhoto.count === 1 ? "Add a photo" : "Add photos"}
         >
           <b>{plural(noPhoto.count, "product")}</b> {noPhoto.count === 1 ? "has" : "have"} no photo
+        </Todo>
+      )}
+      {noCost.firstId && (
+        <Todo href={`/admin/products/${noCost.firstId}#cost`} action="Add costs">
+          <b>{plural(noCost.count, "product")}</b> {noCost.count === 1 ? "has" : "have"} no cost
+          price
         </Todo>
       )}
       {untested.map((a) => (

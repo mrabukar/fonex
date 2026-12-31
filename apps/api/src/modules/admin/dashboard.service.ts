@@ -10,17 +10,16 @@ import {
   type ProductSpec,
 } from '@fonex/shared';
 import { PrismaService } from '../../prisma/prisma.service';
+import { stockOf } from '../catalogue/catalogue.mapper';
+import {
+  addDays,
+  DAY,
+  daysBetween,
+  HOUR,
+  mogadishuDay,
+  startOf,
+} from './mogadishu-days';
 
-const HOUR = 60 * 60 * 1000;
-const DAY = 24 * HOUR;
-/** Mogadishu is three hours ahead of UTC all year. */
-export const mogadishuDay = (at: Date) =>
-  new Date(at.getTime() + 3 * HOUR).toISOString().slice(0, 10);
-const startOf = (day: string) => new Date(`${day}T00:00:00+03:00`);
-const addDays = (day: string, days: number) =>
-  new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10);
-const daysBetween = (from: string, to: string) =>
-  Math.round((Date.parse(to) - Date.parse(from)) / DAY);
 const average = (values: number[]) =>
   values.length
     ? Math.round(values.reduce((sum, v) => sum + v, 0) / values.length)
@@ -74,25 +73,49 @@ export class DashboardService {
 
   async get(period: DashboardPeriod, now = new Date()): Promise<Dashboard> {
     const range = periodOf(period, now);
-    const [counts, sales, placed, moneyIn, activity, toCall, todo] =
-      await Promise.all([
-        this.counts(),
-        this.sales(range, now),
-        this.placed(range.from),
-        this.moneyIn(range.from),
-        this.activity(),
-        this.toCall(),
-        this.todo(),
-      ]);
+    const [
+      { counts, oldest },
+      sales,
+      placed,
+      moneyIn,
+      activity,
+      toCall,
+      todo,
+      { outOfStock, ...shop },
+      branches,
+      messages,
+      website,
+    ] = await Promise.all([
+      this.counts(),
+      this.sales(range, now),
+      this.placed(range.from),
+      this.moneyIn(range.from),
+      this.activity(now),
+      this.toCall(),
+      this.todo(),
+      this.shop(),
+      this.branches(range.from),
+      this.messages(range.from),
+      this.website(now),
+    ]);
+    const soon = new Date(now.getTime() + 3 * DAY).toISOString();
+    const ending = website.banners.filter((b) => b.endsAt && b.endsAt <= soon);
     return {
       period,
       hourly: range.hourly,
-      counts,
+      counts: { ...counts, outOfStock, ending: ending.length },
+      oldest,
       figures: { ...sales.figures, ...placed.figures },
       buckets: sales.buckets,
       ...moneyIn,
       best: sales.best,
-      places: placed.places,
+      regions: placed.regions,
+      pickups: placed.pickups,
+      customers: placed.customers,
+      shop,
+      branches,
+      messages,
+      website,
       flow: placed.flow,
       activity,
       toCall,
@@ -127,22 +150,42 @@ export class DashboardService {
     return { orders, products };
   }
 
-  private async counts(): Promise<Dashboard['counts']> {
-    const [stages, toCheck, enquiries, refundDue] = await Promise.all([
-      this.prisma.order.groupBy({ by: ['stage'], _count: true }),
-      this.prisma.order.count({ where: { payState: 'checking' } }),
-      this.prisma.contactSubmission.count({ where: { answeredAt: null } }),
-      this.prisma.order.count({ where: { payState: 'refund_due' } }),
+  /** The work waiting, and since when. */
+  private async counts() {
+    const oldest = { _count: true, _min: { createdAt: true } } as const;
+    const [stages, toCheck, refundDue, enquiries] = await Promise.all([
+      this.prisma.order.groupBy({ by: ['stage'], ...oldest }),
+      this.prisma.order.aggregate({
+        where: { payState: 'checking' },
+        ...oldest,
+      }),
+      this.prisma.order.aggregate({
+        where: { payState: 'refund_due' },
+        ...oldest,
+      }),
+      this.prisma.contactSubmission.aggregate({
+        where: { answeredAt: null },
+        ...oldest,
+      }),
     ]);
     const at = (stage: (typeof stages)[number]['stage']) =>
-      stages.find((s) => s.stage === stage)?._count ?? 0;
-    return {
+      stages.find((s) => s.stage === stage);
+    const waiting = {
       toConfirm: at('to_confirm'),
       toCheck,
       refundDue,
       ready: at('ready'),
       withDriver: at('with_driver'),
       enquiries,
+    };
+    type Key = keyof typeof waiting;
+    const each = <T>(read: (row: (typeof waiting)[Key]) => T) =>
+      Object.fromEntries(
+        Object.entries(waiting).map(([key, row]) => [key, read(row)]),
+      ) as Record<Key, T>;
+    return {
+      counts: each((row) => row?._count ?? 0),
+      oldest: each((row) => row?._min.createdAt?.toISOString() ?? null),
     };
   }
 
@@ -163,7 +206,6 @@ export class DashboardService {
       },
       select: {
         subtotalCents: true,
-        deliveryCents: true,
         // Sent back a step and delivered again: the last time counts.
         events: {
           where: { type: 'delivered' },
@@ -178,6 +220,7 @@ export class DashboardService {
             imageUrl: true,
             tile: true,
             unitCents: true,
+            costCents: true,
             quantity: true,
           },
         },
@@ -197,7 +240,8 @@ export class DashboardService {
       prevSalesCents: 0,
       delivered: 0,
       prevDelivered: 0,
-      deliveryCents: 0,
+      profitCents: 0,
+      coveredCents: 0,
     };
     const best = new Map<string, Dashboard['best'][number]>();
     for (const order of orders) {
@@ -209,7 +253,6 @@ export class DashboardService {
         bucket.salesCents += order.subtotalCents;
         bucket.orders += 1;
         figures.salesCents += order.subtotalCents;
-        figures.deliveryCents += order.deliveryCents;
         figures.delivered += 1;
         for (const item of order.items) {
           const row = best.get(item.productId) ?? {
@@ -220,9 +263,13 @@ export class DashboardService {
             sold: 0,
             cents: 0,
           };
+          const cents = item.unitCents * item.quantity;
           row.sold += item.quantity;
-          row.cents += item.unitCents * item.quantity;
+          row.cents += cents;
           best.set(item.productId, row);
+          if (item.costCents === null) continue;
+          figures.coveredCents += cents;
+          figures.profitCents += cents - item.costCents * item.quantity;
         }
       } else {
         const bucket = buckets[range.prevSlotOf(handed)];
@@ -242,16 +289,18 @@ export class DashboardService {
     };
   }
 
-  /** Orders placed in the period: where they go, how many were cancelled, how fast they moved. */
+  /** Orders placed in the period: who placed them, where they go, and how fast they moved. */
   private async placed(from: Date) {
     const orders = await this.prisma.order.findMany({
       where: { createdAt: { gte: from } },
       select: {
         stage: true,
+        customerName: true,
+        customerPhone: true,
+        subtotalCents: true,
         deliveryType: true,
         district: true,
         region: true,
-        branchName: true,
         payTest: true,
         createdAt: true,
         events: {
@@ -282,18 +331,27 @@ export class DashboardService {
     const topReason =
       [...reasons.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 
-    const places = new Map<string, Dashboard['places'][number]>();
-    for (const o of real) {
-      if (o.stage === 'cancelled') continue;
-      const pickup = o.deliveryType === 'collect';
-      const name = pickup
-        ? (o.branchName ?? 'A branch')
-        : [o.district, o.region].filter(Boolean).join(', ') || 'Somewhere';
-      const key = `${pickup}:${name}`;
-      const row = places.get(key) ?? { name, pickup, orders: 0 };
-      row.orders += 1;
-      places.set(key, row);
-    }
+    const kept = real.filter((o) => o.stage !== 'cancelled');
+    const delivered = kept.filter((o) => o.deliveryType === 'deliver');
+    const byOrders = (a: { orders: number }, b: { orders: number }) =>
+      b.orders - a.orders;
+    const tally = (names: string[]) => {
+      const counts = new Map<string, number>();
+      for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+      return [...counts]
+        .map(([name, orders]) => ({ name, orders }))
+        .sort(byOrders);
+    };
+    const regions = tally(delivered.map((o) => o.region ?? 'Somewhere')).map(
+      (r) => ({
+        ...r,
+        districts: tally(
+          delivered
+            .filter((o) => (o.region ?? 'Somewhere') === r.name)
+            .map((o) => o.district ?? 'Somewhere'),
+        ),
+      }),
+    );
 
     const toConfirm: number[] = [];
     const toSend: number[] = [];
@@ -302,20 +360,18 @@ export class DashboardService {
     for (const o of real) {
       const confirmed = first(o, 'confirmed');
       const sent = last(o, 'with_driver');
-      const delivered =
-        o.stage === 'delivered' ? last(o, 'delivered') : undefined;
+      const handed = o.stage === 'delivered' ? last(o, 'delivered') : undefined;
       if (confirmed) toConfirm.push(minutes(o.createdAt, confirmed));
       if (confirmed && sent && sent > confirmed)
         toSend.push(minutes(confirmed, sent));
-      if (sent && delivered && delivered > sent)
-        onRoad.push(minutes(sent, delivered));
-      if (delivered) total.push(minutes(o.createdAt, delivered));
+      if (sent && handed && handed > sent) onRoad.push(minutes(sent, handed));
+      if (handed) total.push(minutes(o.createdAt, handed));
     }
     return {
       figures: { placed: real.length, cancelled: cancelled.length, topReason },
-      places: [...places.values()]
-        .sort((a, b) => b.orders - a.orders)
-        .slice(0, 5),
+      regions,
+      pickups: kept.length - delivered.length,
+      customers: await this.customers(kept, from),
       flow: {
         placed: real.length,
         confirmed: real.filter((o) => first(o, 'confirmed')).length,
@@ -355,9 +411,179 @@ export class DashboardService {
     return { moneyIn, refundsCents };
   }
 
-  /** What happened lately: orders placed, and what the team, customers and Stripe did. */
-  private async activity(): Promise<Dashboard['activity']> {
-    const [events, orders] = await Promise.all([
+  /** One person is one phone number. */
+  private async customers(
+    orders: {
+      customerName: string;
+      customerPhone: string;
+      subtotalCents: number;
+    }[],
+    from: Date,
+  ): Promise<Dashboard['customers']> {
+    const people = new Map<string, Dashboard['customers']['top'][number]>();
+    for (const o of orders) {
+      const phone = o.customerPhone;
+      const person = people.get(phone) ?? {
+        name: o.customerName,
+        phone,
+        orders: 0,
+        cents: 0,
+        fresh: true,
+      };
+      person.orders += 1;
+      person.cents += o.subtotalCents;
+      people.set(phone, person);
+    }
+    const before = await this.prisma.order.findMany({
+      where: {
+        customerPhone: { in: [...people.keys()] },
+        createdAt: { lt: from },
+        stage: { not: 'cancelled' },
+        payTest: false,
+      },
+      distinct: ['customerPhone'],
+      select: { customerPhone: true },
+    });
+    for (const { customerPhone } of before)
+      people.get(customerPhone)!.fresh = false;
+    return {
+      fresh: people.size - before.length,
+      back: before.length,
+      top: [...people.values()].sort((a, b) => b.cents - a.cents).slice(0, 5),
+    };
+  }
+
+  /** Out of stock counts as the Products page does. */
+  private async shop() {
+    const products = await this.prisma.product.findMany({
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        visible: true,
+        preOrder: true,
+        priceOnRequest: true,
+        variants: { select: { available: true } },
+        sizes: { select: { oldPriceCents: true, costCents: true } },
+      },
+    });
+    const noCost = products.filter(
+      (p) => !p.priceOnRequest && p.sizes.some((s) => s.costCents === null),
+    );
+    return {
+      shown: products.filter((p) => p.visible).length,
+      outOfStock: products.filter((p) => stockOf(p) === 'out_of_stock').length,
+      onOffer: products.filter(
+        (p) =>
+          p.visible &&
+          !p.priceOnRequest &&
+          p.sizes.some((s) => s.oldPriceCents !== null),
+      ).length,
+      noCost: { count: noCost.length, firstId: noCost[0]?.id ?? null },
+    };
+  }
+
+  private async branches(from: Date): Promise<Dashboard['branches']> {
+    const branches = await this.prisma.branch.findMany({
+      where: { active: true },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        city: true,
+        openDays: true,
+        opensAt: true,
+        closesAt: true,
+        _count: {
+          select: {
+            products: true,
+            orders: {
+              where: {
+                deliveryType: 'collect',
+                createdAt: { gte: from },
+                stage: { not: 'cancelled' },
+                payTest: false,
+              },
+            },
+          },
+        },
+      },
+    });
+    return branches.map(({ _count, ...branch }) => ({
+      ...branch,
+      products: _count.products,
+      pickups: _count.orders,
+    }));
+  }
+
+  private async messages(from: Date): Promise<Dashboard['messages']> {
+    const [waiting, answered] = await Promise.all([
+      this.prisma.contactSubmission.findMany({
+        where: { answeredAt: null },
+        orderBy: { createdAt: 'asc' },
+        take: 4,
+        select: {
+          id: true,
+          name: true,
+          interest: true,
+          createdAt: true,
+          product: { select: { name: true } },
+        },
+      }),
+      this.prisma.contactSubmission.findMany({
+        where: { createdAt: { gte: from }, answeredAt: { not: null } },
+        select: { createdAt: true, answeredAt: true },
+      }),
+    ]);
+    return {
+      waiting: waiting.map((m) => ({
+        id: m.id,
+        name: m.name,
+        about: m.product?.name ?? m.interest,
+        at: m.createdAt.toISOString(),
+      })),
+      answerMinutes: average(
+        answered.map((m) => minutes(m.createdAt, m.answeredAt!)),
+      ),
+    };
+  }
+
+  private async website(now: Date): Promise<Dashboard['website']> {
+    const [picks, news] = await Promise.all([
+      this.prisma.homepagePick.findMany({
+        where: {
+          product: { visible: true, slug: { not: null } },
+          AND: [
+            { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+            { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
+          ],
+        },
+        orderBy: { position: 'asc' },
+        select: {
+          place: true,
+          endsAt: true,
+          product: { select: { name: true } },
+        },
+      }),
+      this.prisma.newsArticle.findFirst({
+        where: { status: 'published', publishedAt: { lte: now } },
+        orderBy: { publishedAt: 'desc' },
+        select: { title: true, publishedAt: true },
+      }),
+    ]);
+    const banners = picks.filter((p) => p.place === 'banner');
+    return {
+      banners: banners.map((p) => ({
+        name: p.product.name,
+        endsAt: p.endsAt?.toISOString() ?? null,
+      })),
+      featured: picks.length - banners.length,
+      news: news && { title: news.title, at: news.publishedAt!.toISOString() },
+    };
+  }
+
+  /** What happened lately: orders, payments, messages and news. */
+  private async activity(now: Date): Promise<Dashboard['activity']> {
+    const [events, orders, messages, news] = await Promise.all([
       this.prisma.orderEvent.findMany({
         orderBy: { createdAt: 'desc' },
         take: 8,
@@ -374,6 +600,17 @@ export class DashboardService {
         take: 8,
         select: { number: true, customerName: true, createdAt: true },
       }),
+      this.prisma.contactSubmission.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+        select: { name: true, createdAt: true },
+      }),
+      this.prisma.newsArticle.findMany({
+        where: { status: 'published', publishedAt: { lte: now } },
+        orderBy: { publishedAt: 'desc' },
+        take: 8,
+        select: { title: true, publishedAt: true },
+      }),
     ]);
     return [
       ...events.map((e) => ({
@@ -388,6 +625,20 @@ export class DashboardService {
         type: 'placed' as const,
         number: o.number,
         who: o.customerName,
+        detail: null,
+      })),
+      ...messages.map((m) => ({
+        at: m.createdAt.toISOString(),
+        type: 'message' as const,
+        number: null,
+        who: m.name,
+        detail: null,
+      })),
+      ...news.map((n) => ({
+        at: n.publishedAt!.toISOString(),
+        type: 'news' as const,
+        number: null,
+        who: n.title,
         detail: null,
       })),
     ]

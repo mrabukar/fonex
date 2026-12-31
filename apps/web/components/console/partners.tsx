@@ -10,7 +10,6 @@ import { apiClient, ApiError, fetchAllPages } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/download-csv";
 import { externalUrl } from "@/lib/format";
 import type { Partner } from "@/lib/types";
-import { MoreNav } from "./console-nav";
 import { SearchBox } from "./search-box";
 
 const typeLabels: Record<Partner["type"], string> = {
@@ -77,7 +76,6 @@ export function Partners() {
 
   return (
     <>
-      <MoreNav />
       <div className="ahd">
         <div>
           <h1 className="h1">Partners</h1>

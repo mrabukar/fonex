@@ -104,6 +104,8 @@ model OrderItem {
   /// Background behind the photo.
   tile      String?
   unitCents Int
+  /// What one cost the team when it was ordered. Empty when no cost was set. Never sent to customers.
+  costCents Int?
   quantity  Int
 
   @@index([orderId])
