@@ -21,7 +21,8 @@
     "test:e2e": "NODE_OPTIONS=--experimental-vm-modules jest --config ./test/jest-e2e.json",
     "seed:admin": "ts-node -r tsconfig-paths/register src/scripts/seed-admin.ts",
     "seed:categories": "ts-node -r tsconfig-paths/register src/scripts/seed-categories.ts",
-    "seed:homepage-slides": "ts-node -r tsconfig-paths/register src/scripts/seed-homepage-slides.ts"
+    "seed:homepage-slides": "ts-node -r tsconfig-paths/register src/scripts/seed-homepage-slides.ts",
+    "products:carry-over": "ts-node -r tsconfig-paths/register src/scripts/carry-over-products.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1078.0",
