@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "@/components/fx/icon";
@@ -8,9 +7,6 @@ import { Logo } from "@/components/fx/logo";
 import { siteConfig } from "@/lib/content";
 import { supportEmail, supportPhone } from "@/lib/mock/settings";
 import { useShop } from "./shop-data";
-
-/** Pages where the sign-up band would get in the way of finishing something. */
-const quiet = ["/cart", "/account", "/track"];
 
 const tabs: {
   label: string;
@@ -27,69 +23,25 @@ const tabs: {
   },
   {
     label: "Saved",
-    href: "/account/wishlist",
+    href: "/wishlist",
     icon: "heart",
-    on: (p) => p === "/account/wishlist",
+    on: (p) => p === "/wishlist",
   },
   {
-    label: "Account",
-    href: "/account",
-    icon: "user",
-    on: (p) => (p.startsWith("/account") && p !== "/account/wishlist") || p === "/track",
+    label: "Track",
+    href: "/track",
+    icon: "truck",
+    on: (p) => p === "/track",
   },
 ];
 
 export function SiteFooter() {
   const pathname = usePathname();
   const { categories } = useShop();
-  const [joined, setJoined] = useState(false);
 
   return (
     <footer className="ft">
       <div className="wrap">
-        {!quiet.some((p) => pathname.startsWith(p)) && (
-          <div className="news">
-            <div>
-              <h2 className="h3">New devices, before they reach the shelf</h2>
-              <p style={{ marginTop: 10 }}>
-                Arrivals, restocks and offers from Fonex. Unsubscribe whenever you like.
-              </p>
-            </div>
-            {joined ? (
-              <p className="b" role="status" style={{ color: "#fff" }}>
-                You’re on the list.
-              </p>
-            ) : (
-              <form
-                className="row wr"
-                style={{ gap: 10 }}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setJoined(true);
-                }}
-              >
-                <label className="sr" htmlFor="newsletter">
-                  Email address
-                </label>
-                <input
-                  id="newsletter"
-                  className="in"
-                  type="email"
-                  required
-                  placeholder="Email address"
-                  style={{
-                    flex: "1 1 220px",
-                    width: "auto",
-                    borderColor: "#45506F",
-                  }}
-                />
-                <button type="submit" className="btn amb">
-                  Join the list
-                </button>
-              </form>
-            )}
-          </div>
-        )}
         <div className="cols">
           <div>
             <div style={{ marginBottom: 14, color: "#fff" }}>

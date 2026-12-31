@@ -1,17 +1,8 @@
 import { createStore } from "./create-store";
 import { sampleCategories, sampleProducts } from "./catalogue";
 import { sampleEnquiries } from "./enquiries";
-import { sampleOrders, sampleShopper } from "./orders";
-import type {
-  CartLine,
-  Category,
-  Enquiry,
-  Order,
-  OrderItem,
-  Product,
-  Review,
-  Shopper,
-} from "./types";
+import { sampleOrders } from "./orders";
+import type { CartLine, Category, Enquiry, Order, OrderItem, Product, Review } from "./types";
 
 const products = createStore<Product[]>("products", sampleProducts);
 const categories = createStore<Category[]>("categories", sampleCategories);
@@ -21,7 +12,6 @@ const cart = createStore<CartLine[]>("cart", []);
 const wishlist = createStore<string[]>("wishlist", []);
 // Empty on purpose: no invented reviews.
 const reviews = createStore<Review[]>("reviews", []);
-const shopper = createStore<Shopper>("shopper", sampleShopper);
 
 export const useProducts = products.use;
 export const useCategories = categories.use;
@@ -30,7 +20,6 @@ export const useEnquiries = enquiries.use;
 export const useCart = cart.use;
 export const useWishlist = wishlist.use;
 export const useReviews = reviews.use;
-export const useShopper = shopper.use;
 
 /** What shoppers can see: visible products, and only the colours that have a photo. */
 export function useShopProducts(): Product[] {
@@ -166,22 +155,4 @@ export function itemsTotal(items: Pick<OrderItem, "quantity" | "unitPrice">[]) {
 
 export function unitCount(items: Pick<OrderItem, "quantity">[]) {
   return items.reduce((sum, i) => sum + i.quantity, 0);
-}
-
-/* Orders */
-
-export function orderTotal(order: Order) {
-  return itemsTotal(order.items) + order.delivery.fee;
-}
-
-export function orderTitle(order: Order) {
-  const [first, ...rest] = order.items;
-  if (rest.length) return `${first.name} and ${rest.length} more`;
-  return first.quantity > 1 ? `${first.name}, ${first.quantity} units` : first.name;
-}
-
-/* Shopper */
-
-export function updateShopper(change: Partial<Shopper>) {
-  shopper.set((s) => ({ ...s, ...change }));
 }

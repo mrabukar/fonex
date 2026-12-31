@@ -1004,14 +1004,6 @@
   color: #c3cadd;
   font-size: 15px;
 }
-.ft .news {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  gap: 48px;
-  align-items: center;
-  padding-block: 56px;
-  border-bottom: 1px solid #2a3557;
-}
 .ft h2,
 .ft h3 {
   color: #fff;
@@ -1669,11 +1661,6 @@
     grid-template-columns: 1fr;
     gap: 4px;
     padding: 18px 0;
-  }
-  .ft .news {
-    grid-template-columns: 1fr;
-    gap: 20px;
-    padding-block: 40px;
   }
   .ft .cols {
     grid-template-columns: 1fr 1fr;
@@ -2470,13 +2457,6 @@
   }
 }
 
-/* Account */
-.acct {
-  display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
-  gap: 56px;
-  align-items: start;
-}
 .side {
   position: relative;
   display: flex;
@@ -2965,26 +2945,6 @@ form.pay-panel {
   grid-template-columns: 1fr 1fr;
   min-height: 820px;
 }
-.seg {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  background: var(--mist-2);
-  border-radius: var(--r-m);
-  padding: 4px;
-}
-.fx .seg button {
-  min-height: 46px;
-  border-radius: 9px;
-  font-weight: 700;
-  text-align: center;
-  color: var(--text-2);
-}
-.fx .seg button.on {
-  background: #fff;
-  color: var(--ink);
-  box-shadow: 0 1px 3px rgba(11, 18, 38, 0.16);
-}
 @media (max-width: 1180px) {
   .pdp {
     gap: 40px;
@@ -3024,10 +2984,6 @@ form.pay-panel {
   }
   .two {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .acct {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
   }
   .auth .orbit {
     width: 380px !important;
@@ -3132,13 +3088,6 @@ form.pay-panel {
   }
   .auth .orbit {
     display: none;
-  }
-  .auth .mshot {
-    height: 210px !important;
-    margin: 0 !important;
-    position: absolute !important;
-    right: 28px;
-    top: 26px;
   }
   .ord {
     grid-template-columns: minmax(0, 1fr) auto;

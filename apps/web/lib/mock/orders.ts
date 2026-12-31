@@ -84,7 +84,7 @@ function seed({
   };
 }
 
-export const sampleShopper: Shopper = {
+const sampleShopper: Shopper = {
   name: "Sample Customer",
   phone: "+252 00 0000001",
   email: "customer@example.com",

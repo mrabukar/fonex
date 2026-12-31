@@ -155,11 +155,8 @@ export function SiteHeader({ menu: { news, partners } }: { menu: Menu }) {
           <Link href="/products#search" className="ib only-m" aria-label="Search">
             <Icon name="search" size={23} strokeWidth={2} />
           </Link>
-          <Link href="/account" className="ib no-m" aria-label="Account">
-            <Icon name="user" size={23} strokeWidth={2} />
-          </Link>
           <Link
-            href="/account/wishlist"
+            href="/wishlist"
             className="ib no-m"
             aria-label={`Wishlist, ${plural(saved, "item")}`}
           >
@@ -251,7 +248,6 @@ export function SiteHeader({ menu: { news, partners } }: { menu: Menu }) {
           </div>
           <div className="stack b" style={{ gap: 14, paddingTop: 24 }}>
             <Link href="/track">Track an order</Link>
-            <Link href="/account">Your account</Link>
             <Link href="/contact">Contact</Link>
             <a href={supportPhone.href}>Call {supportPhone.label}</a>
           </div>
